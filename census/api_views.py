@@ -25,6 +25,7 @@ from .models import (
 from .serializers import (
     DenominationSerializer,
     ReligiousBodyMapSerializer,
+    ReligiousBodyPointsSerializer,
     ReligiousBodySerializer,
 )
 
@@ -192,7 +193,8 @@ class ReligiousBodyViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewS
         - page_size: Number of records per page (maximum 5000 JSON, 100 HTML)
         - ordering: Order by name, id, or census_record__schedule_id
           (a string, so it sorts lexically)
-        - view: Use "map" for a reduced high-volume response
+        - view: Use "map" for a reduced high-volume response, or "points"
+          for only id, name, location, denomination, and total_members
     """
 
     queryset = (
@@ -220,6 +222,10 @@ class ReligiousBodyViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewS
     search_fields = ["name", "address", "census_code"]
     ordering_fields = ["census_record__schedule_id", "name", "id"]
     ordering = ["census_record__schedule_id"]
+    reduced_views = {
+        "map": ReligiousBodyMapSerializer,
+        "points": ReligiousBodyPointsSerializer,
+    }
     allowed_params = (
         RejectUnknownParamsMixin.allowed_params
         | {"ordering", "view"}
@@ -244,7 +250,7 @@ class ReligiousBodyViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewS
                 )
             )
         )
-        if self.request.query_params.get("view") != "map":
+        if self.request.query_params.get("view") not in self.reduced_views:
             queryset = queryset.prefetch_related(
                 Prefetch(
                     "census_record__clergy",
@@ -269,9 +275,9 @@ class ReligiousBodyViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewS
         return queryset
 
     def get_serializer_class(self):
-        if self.request.query_params.get("view") == "map":
-            return ReligiousBodyMapSerializer
-        return super().get_serializer_class()
+        return self.reduced_views.get(
+            self.request.query_params.get("view"), super().get_serializer_class()
+        )
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)

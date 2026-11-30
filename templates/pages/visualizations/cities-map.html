@@ -522,7 +522,7 @@
 
             try {
         // Fetch from consolidated religious-bodies endpoint
-                let apiUrl = `/census/api/religious-bodies/?page_size=5000&view=map`;
+                let apiUrl = `/census/api/religious-bodies/?page_size=5000&view=points`;
 
                 if (selectedDenom !== 'All denominations') {
                     apiUrl += `&search=${encodeURIComponent(selectedDenom)}`;
@@ -539,14 +539,13 @@
                 allCityData = results.map(b => {
                     const loc = b.location_details || {};
                     const denom = b.denomination_details || {};
-                    const mem = b.membership_details || {};
                     return {
                         id: b.id, name: b.name,
                         lat: loc.lat, lon: loc.lon,
                         city: loc.city_name, county: loc.county_name, state: loc.state_name,
                         denomination: denom.name, family_census: denom.family_census, family_relec: denom.family_relec,
                         congregations: 1,
-                        total_members: mem.total_members || 0,
+                        total_members: b.total_members || 0,
                     };
                 });
 

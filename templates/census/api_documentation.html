@@ -573,7 +573,7 @@
                             <tr>
                                 <td><span class="param-name">view</span></td>
                                 <td><span class="param-type">string</span></td>
-                                <td>Use "map" for a smaller high-volume response</td>
+                                <td>Use "map" for a smaller high-volume response, or "points" for the smallest one</td>
                             </tr>
                         </tbody>
                     </table>
@@ -599,6 +599,7 @@
                         <li><code>denominations</code> (pagination envelope) - Array of distinct denomination names in the filtered results</li>
                     </ul>
                     <p class="text-content-secondary text-sm mt-3"><code>view=map</code> omits <code>transcriptions</code>, <code>reconciliation</code>, <code>pastors</code>, <code>num_assistant_pastors</code>, <code>respondent</code>, <code>processing</code>, and <code>marginalia</code>.</p>
+                    <p class="text-content-secondary text-sm mt-3"><code>view=points</code> returns only <code>id</code>, <code>name</code>, <code>record_id</code>, <code>has_location</code>, <code>location_details</code>, <code>denomination_details</code>, and a top-level <code>total_members</code> (integer or <code>null</code>). Use it to plot congregations when you don't need membership or finance detail.</p>
 
                     <div class="response-example">
                         <h5>Example Response (single record)</h5>
@@ -694,7 +695,8 @@
                         <a href="{{ api_base_url }}religious-bodies/?has_location=true&page_size=10" target="_blank" class="example-link">Records with populated-place data</a><br>
                         <a href="{{ api_base_url }}religious-bodies/?urban_rural=urban&page_size=10" target="_blank" class="example-link">Urban congregations</a><br>
                         <a href="{{ api_base_url }}religious-bodies/?exclude_families=Baptist+bodies,Methodist+bodies&page_size=100" target="_blank" class="example-link">Exclude Baptist and Methodist</a><br>
-                        <a href="{{ api_base_url }}religious-bodies/?page_size=5000&view=map" target="_blank" class="example-link">Lightweight map data</a>
+                        <a href="{{ api_base_url }}religious-bodies/?page_size=5000&view=map" target="_blank" class="example-link">Lightweight map data</a><br>
+                        <a href="{{ api_base_url }}religious-bodies/?page_size=5000&view=points" target="_blank" class="example-link">Smallest point data</a>
                     </div>
                 </div>
             </div>

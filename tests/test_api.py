@@ -170,6 +170,22 @@ def test_map_view_uses_smaller_payload_and_fewer_queries(client):
     assert "transcriptions" not in result
     assert "reconciliation" not in result
 
+    with CaptureQueriesContext(connection) as queries:
+        points = client.get(
+            reverse("religiousbody-list"), {"view": "points"}
+        ).json()["results"][0]
+    assert len(queries) <= 5
+    assert set(points) == {
+        "id",
+        "name",
+        "record_id",
+        "has_location",
+        "location_details",
+        "denomination_details",
+        "total_members",
+    }
+    assert points["total_members"] == result["membership_details"]["total_members"]
+
 
 @pytest.mark.django_db
 def test_family_filter_combines_body_and_schedule_denominations(client):

@@ -306,3 +306,24 @@ class ReligiousBodyMapSerializer(ReligiousBodySerializer):
             "finances",
             "urls",
         ]
+
+
+class ReligiousBodyPointsSerializer(ReligiousBodySerializer):
+    """Smallest representation: enough to plot and label a congregation."""
+
+    total_members = serializers.SerializerMethodField()
+
+    class Meta(ReligiousBodySerializer.Meta):
+        fields = [
+            "id",
+            "name",
+            "record_id",
+            "has_location",
+            "location_details",
+            "denomination_details",
+            "total_members",
+        ]
+
+    def get_total_members(self, obj):
+        memberships = getattr(obj, "_api_memberships", [])
+        return memberships[0].total_members_by_sex if memberships else None

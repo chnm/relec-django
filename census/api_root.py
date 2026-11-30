@@ -64,7 +64,7 @@ def api_root(request, format=None):
                         "page (integer, default page size 100)",
                         "page_size (integer, maximum 5000)",
                         "ordering ('name', 'id', or 'census_record__schedule_id', which sorts as a string; prefix '-' for descending)",
-                        "view ('map' for a reduced high-volume response)",
+                        "view ('map' for a reduced high-volume response; 'points' for the smallest one)",
                     ],
                     "examples": {
                         "by_family": f"{base_url}religious-bodies/?family_relec=Adventist&page_size=5",
@@ -72,6 +72,7 @@ def api_root(request, format=None):
                         "bounding_box": f"{base_url}religious-bodies/?bounds=38,-78,40,-75&page_size=100",
                         "urban_only": f"{base_url}religious-bodies/?urban_rural=urban&page_size=10",
                         "map_data": f"{base_url}religious-bodies/?page_size=5000&view=map",
+                        "point_data": f"{base_url}religious-bodies/?page_size=5000&view=points",
                     },
                     "response_notes": {
                         "denominations": "Array of denomination names matched by the current query filters, included alongside pagination metadata",
@@ -91,6 +92,7 @@ def api_root(request, format=None):
                         "has_location": "True when the schedule is matched to a populated place with coordinates. Records without one usually still have county_ahcb, county_name, and state_name",
                         "urls.image": "Direct URL to the original census schedule image in object storage (null if not yet fetched)",
                         "view=map": "Omits transcriptions, reconciliation, pastors, num_assistant_pastors, respondent, processing, and marginalia",
+                        "view=points": "Only id, name, record_id, has_location, location_details, denomination_details, and total_members (top-level integer or null)",
                     },
                 },
                 "denomination_families": {

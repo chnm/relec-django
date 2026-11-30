@@ -360,7 +360,7 @@
                 const denominationCounts = {};
                 allMarkers.forEach(marker => {
                     const church = marker.churchData;
-                    const denominationName = church.denomination_name || 'Unknown';
+                    const denominationName = (church.denomination_details && church.denomination_details.name) || 'Unknown';
                     denominationCounts[denominationName] = (denominationCounts[denominationName] || 0) + 1;
                 });
 
@@ -438,7 +438,7 @@
                 queryParams.append('_', Date.now());
 
                 queryParams.set('page_size', '5000');
-                queryParams.set('view', 'map');
+                queryParams.set('view', 'points');
                 fetch(`/census/api/religious-bodies/?${queryParams.toString()}`)
                     .then(response => {
 
@@ -476,8 +476,7 @@
                                 );
 
                     // Get total members
-                                const mem = church.membership_details || {};
-                                const totalMembers = mem.total_members || 0;
+                                                                const totalMembers = church.total_members || 0;
                                 const denomName = (church.denomination_details && church.denomination_details.name) || 'Unknown';
 
                     // Add popup content
