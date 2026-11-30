@@ -69,4 +69,4 @@ def test_admin_overview_renders_operational_layout_and_accessible_charts(client)
         response.content
     )
     assert b"View workflow counts as text" in response.content
-    assert b"chart.js@4.4.7" in response.content
+    assert b"vendor/chart.js-4.4.7/chart.umd.js" in response.content
