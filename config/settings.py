@@ -124,6 +124,7 @@ INSTALLED_APPS = [
     # rest framework
     "rest_framework",
     "django_filters",
+    "drf_spectacular",
     # django-tables2
     "django_tables2",
     # cors headers
@@ -676,5 +677,25 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.AllowAny",  # Make API publicly readable
+    ],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+# OpenAPI schema for the census API, served at /census/api/schema/
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Religious Ecologies Census API",
+    "DESCRIPTION": (
+        "Read-only access to the 1926 U.S. Census of Religious Bodies as "
+        "transcribed by American Religious Ecologies: congregations "
+        "(religious bodies) and denominations. Each field description starts "
+        "with its provenance: Transcribed (read off the schedule), Derived, "
+        "Linked (matched place, county, denomination, or transcription run), "
+        "or Identifier. Human-readable docs: /census/api/docs/."
+    ),
+    "VERSION": "2.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "POSTPROCESSING_HOOKS": [
+        "drf_spectacular.hooks.postprocess_schema_enums",
+        "census.api_views.religious_body_views_any_of",
     ],
 }

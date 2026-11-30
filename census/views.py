@@ -1,3 +1,5 @@
+import functools
+
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
@@ -5,6 +7,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import cache_page
 
 from location.models import County, State
+
 from .models import URBAN_CODES, CensusSchedule, Denomination
 
 
@@ -84,7 +87,6 @@ def _get_census_browser_filter_data():
 
     cache.set(cache_key, data, 60 * 30)  # Cache for 30 minutes
     return data
-
 
 
 @cache_page(60 * 10)  # 10 minutes
@@ -251,7 +253,7 @@ def denominations_browse_view(request):
 
     # Sort families by name, but put "Other" last
     sorted_families = sorted(
-        families.items(), key=lambda x: ("ZZZ" if x[0] == "Other" else x[0])
+        families.items(), key=lambda x: "ZZZ" if x[0] == "Other" else x[0]
     )
 
     context = {
@@ -308,9 +310,9 @@ def locations_browse_view(request):
     # Count distinct populated places that have schedules
     from location.models import PopulatedPlace
 
-    total_populated_places = PopulatedPlace.objects.filter(
-        census_schedules__isnull=False
-    ).distinct().count()
+    total_populated_places = (
+        PopulatedPlace.objects.filter(census_schedules__isnull=False).distinct().count()
+    )
 
     context = {
         "states_data": states_data,
@@ -393,12 +395,10 @@ def populated_places_browse_view(request):
 
     # Calculate totals
     total_states = len(states_data)
-    total_counties = sum(
-        len(state["counties"]) for state in states_data.values()
+    total_counties = sum(len(state["counties"]) for state in states_data.values())
+    total_places = (
+        PopulatedPlace.objects.filter(census_schedules__isnull=False).distinct().count()
     )
-    total_places = PopulatedPlace.objects.filter(
-        census_schedules__isnull=False
-    ).distinct().count()
 
     context = {
         "states_data": states_data,
@@ -409,6 +409,80 @@ def populated_places_browse_view(request):
 
     return render(request, "census/populated_places_browse.html", context)
 
+
+PROVENANCES = ("Transcribed", "Derived", "Linked", "Identifier")
+RECORD_VIEWS = {
+    "full": "ReligiousBody",
+    "map": "ReligiousBodyMap",
+    "points": "ReligiousBodyPoints",
+}
+
+
+@functools.cache
+def religious_body_field_reference():
+    """One row per religious-body response field, nested ones included, read
+    from the OpenAPI schema so the docs page and the schema can't disagree."""
+    from drf_spectacular.generators import SchemaGenerator
+
+    components = SchemaGenerator().get_schema(request=None, public=True)["components"][
+        "schemas"
+    ]
+
+    def component(prop):
+        ref = prop.get("$ref") or (prop.get("allOf") or [{}])[0].get("$ref")
+        return components[ref.rsplit("/", 1)[1]] if ref else None
+
+    def describe(prop):
+        """(type label, nested object schema or None) for one property."""
+        target = component(prop)
+        if target is None and prop.get("type") == "array":
+            target = component(prop["items"])
+            if target is None or "properties" not in target:
+                return f"array of {prop['items'].get('type', 'any')}", None
+            return "array of objects", target
+        schema = target or prop
+        if "properties" in schema:
+            return "object", schema
+        if "enum" in schema:
+            return "string, one of " + ", ".join(schema["enum"]), None
+        label = schema.get("type", "any JSON")
+        if "format" in schema:
+            label += f" ({schema['format']})"
+        return label, None
+
+    def rows(schema, prefix, views):
+        for name, prop in schema["properties"].items():
+            type_label, nested = describe(prop)
+            path = prefix + name
+            # Enum fields get a generated "\n\n* value - label" list appended.
+            description = prop.get("description", "").split("\n\n")[0]
+            provenance, _, meaning = description.partition(": ")
+            if provenance not in PROVENANCES:
+                provenance, meaning = "", description
+            yield {
+                "path": path,
+                "path_parts": path.split("."),
+                "type": type_label,
+                "nullable": prop.get("nullable", False),
+                "provenance": provenance,
+                "description": meaning,
+                "views": views,
+            }
+            if nested:
+                suffix = "[]." if type_label.startswith("array") else "."
+                yield from rows(nested, path + suffix, views)
+
+    view_fields = {
+        view: components[name]["properties"] for view, name in RECORD_VIEWS.items()
+    }
+    top_level = {}  # dict keeps full-view order, then points-only fields
+    for fields in view_fields.values():
+        top_level.update(fields)
+    reference = []
+    for name, prop in top_level.items():
+        views = [view for view, fields in view_fields.items() if name in fields]
+        reference.extend(rows({"properties": {name: prop}}, "", views))
+    return reference
 
 
 @cache_page(60 * 15)  # 15 minutes
@@ -421,6 +495,7 @@ def api_documentation_view(request):
     """
     context = {
         "api_base_url": request.build_absolute_uri("/census/api/"),
+        "field_reference": religious_body_field_reference(),
     }
 
     return render(request, "census/api_documentation.html", context)

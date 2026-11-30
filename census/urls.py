@@ -1,4 +1,6 @@
 from django.urls import include, path
+from drf_spectacular.renderers import OpenApiJsonRenderer, OpenApiYamlRenderer
+from drf_spectacular.views import SpectacularAPIView
 from rest_framework.routers import DefaultRouter
 
 from . import views
@@ -12,6 +14,14 @@ router.register(r"denominations", DenominationViewSet)
 urlpatterns = [
     # API Documentation
     path("api/docs/", views.api_documentation_view, name="api_documentation"),
+    # OpenAPI 3 schema; JSON by default, ?format=yaml for YAML
+    path(
+        "api/schema/",
+        SpectacularAPIView.as_view(
+            renderer_classes=[OpenApiJsonRenderer, OpenApiYamlRenderer]
+        ),
+        name="census-api-schema",
+    ),
     # Custom API root
     path("api/", api_root, name="census-api-root"),
     # API endpoints

@@ -4,6 +4,13 @@ from django.utils.cache import patch_cache_control
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    PolymorphicProxySerializer,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import filters, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -15,6 +22,7 @@ API_CACHE_TTL = 60 * 60
 
 from .filters import ReligiousBodyFilter
 from .models import (
+    CensusSchedule,
     Clergy,
     Denomination,
     Membership,
@@ -23,7 +31,9 @@ from .models import (
     ScheduleTranscription,
 )
 from .serializers import (
+    DenominationFamiliesSerializer,
     DenominationSerializer,
+    FamilyStatsListSerializer,
     ReligiousBodyMapSerializer,
     ReligiousBodyPointsSerializer,
     ReligiousBodySerializer,
@@ -45,11 +55,42 @@ class RejectUnknownParamsMixin:
         return super().list(request, *args, **kwargs)
 
 
-class DenominationPagination(PageNumberPagination):
+UNKNOWN_PARAMS_RESPONSE = OpenApiResponse(
+    response={
+        "type": "object",
+        "additionalProperties": {"type": "array", "items": {"type": "string"}},
+    },
+    description=(
+        "A query parameter is unknown (likely misspelled) or invalid. Keys are "
+        'the offending parameter names, e.g. {"famly_relec": ["Unknown query parameter."]}.'
+    ),
+)
+
+
+class CappedPageNumberPagination(PageNumberPagination):
     page_size_query_param = "page_size"
+
+    def get_schema_operation_parameters(self, view):
+        parameters = super().get_schema_operation_parameters(view)
+        for parameter in parameters:
+            if parameter["name"] == self.page_size_query_param:
+                parameter["schema"]["maximum"] = self.max_page_size
+                parameter["description"] = (
+                    f"Results per page (default {self.page_size}, "
+                    f"maximum {self.max_page_size})."
+                )
+        return parameters
+
+
+class DenominationPagination(CappedPageNumberPagination):
     max_page_size = 1000
 
 
+@extend_schema_view(
+    list=extend_schema(
+        responses={200: DenominationSerializer(many=True), 400: UNKNOWN_PARAMS_RESPONSE}
+    )
+)
 @method_decorator(cache_page(API_CACHE_TTL), name="dispatch")
 class DenominationViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewSet):
     queryset = Denomination.objects.all().order_by("name")
@@ -63,7 +104,8 @@ class DenominationViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewSe
     filterset_fields = ["family_census", "family_relec"]
     search_fields = ["name"]
 
-    @action(detail=False, methods=["get"])
+    @extend_schema(filters=False, responses=DenominationFamiliesSerializer)
+    @action(detail=False, methods=["get"], pagination_class=None)
     def families(self, request):
         """Return unique denomination families for filtering - only those with location data"""
         location_filter = {
@@ -102,7 +144,18 @@ class DenominationViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewSe
             }
         )
 
-    @action(detail=False, methods=["get"])
+    @extend_schema(
+        filters=False,
+        parameters=[
+            OpenApiParameter(
+                "family_relec",
+                str,
+                description="RelEc family; omit for every family. Unpaginated.",
+            )
+        ],
+        responses=DenominationSerializer(many=True),
+    )
+    @action(detail=False, methods=["get"], pagination_class=None)
     def by_family(self, request):
         """Return denominations filtered by RelEc family and with location data."""
         family = request.query_params.get("family_relec", None)
@@ -129,10 +182,9 @@ class DenominationViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewSe
         return Response(serializer.data)
 
 
-class ReligiousBodyPagination(PageNumberPagination):
+class ReligiousBodyPagination(CappedPageNumberPagination):
     """Custom pagination that includes matched denominations in the response."""
 
-    page_size_query_param = "page_size"
     max_page_size = 5000
 
     def get_page_size(self, request):
@@ -168,7 +220,85 @@ class ReligiousBodyPagination(PageNumberPagination):
             )
         )
 
+    def get_paginated_response_schema(self, schema):
+        schema = super().get_paginated_response_schema(schema)
+        schema["required"] = ["count", "denominations", "results"]
+        schema["properties"]["denominations"] = {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Distinct denomination names across every page of the filtered results, sorted.",
+        }
+        return schema
 
+
+VIEW_PARAMETER = OpenApiParameter(
+    "view",
+    enum=["map", "points"],
+    description=(
+        "Omit for full records. 'map' drops transcriptions, reconciliation, "
+        "pastors, num_assistant_pastors, respondent, processing, and "
+        "marginalia. 'points' returns only id, name, record_id, "
+        "has_location, location_details, denomination_details, and "
+        "total_members."
+    ),
+)
+
+
+def religious_body_views_any_of(result, generator, request, public):
+    """Schema postprocessing hook: the views nest (points within map within
+    full), so a full record matches all three and oneOf would reject it."""
+    component = result["components"]["schemas"]["ReligiousBodyAnyView"]
+    component["anyOf"] = component.pop("oneOf")
+    return result
+
+
+def religious_body_any_view(many):
+    return PolymorphicProxySerializer(
+        component_name="ReligiousBodyAnyView",
+        serializers=[
+            ReligiousBodySerializer,
+            ReligiousBodyMapSerializer,
+            ReligiousBodyPointsSerializer,
+        ],
+        resource_type_field_name=None,
+        many=many,
+    )
+
+
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            VIEW_PARAMETER,
+            OpenApiParameter(
+                "transcription_status",
+                enum=[code for code, _ in CensusSchedule.TRANSCRIPTION_STATUS_CHOICES],
+                description=ReligiousBodyFilter.base_filters[
+                    "transcription_status"
+                ].extra["help_text"],
+            ),
+            OpenApiParameter(
+                "ordering",
+                enum=[
+                    field
+                    for name in ("census_record__schedule_id", "name", "id")
+                    for field in (name, f"-{name}")
+                ],
+                description=(
+                    "Sort order; prefix '-' for descending. Default "
+                    "census_record__schedule_id, a string, so it sorts lexically "
+                    "('10' before '2'). Ties break on id."
+                ),
+            ),
+        ],
+        responses={
+            200: religious_body_any_view(many=True),
+            400: UNKNOWN_PARAMS_RESPONSE,
+        },
+    ),
+    retrieve=extend_schema(
+        parameters=[VIEW_PARAMETER], responses=religious_body_any_view(many=False)
+    ),
+)
 @method_decorator(cache_page(API_CACHE_TTL), name="dispatch")
 class ReligiousBodyViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewSet):
     """
@@ -295,7 +425,8 @@ class ReligiousBodyViewSet(RejectUnknownParamsMixin, viewsets.ReadOnlyModelViewS
             return False
         return requested > self.paginator.page_size
 
-    @action(detail=False, methods=["get"])
+    @extend_schema(filters=False, responses=FamilyStatsListSerializer)
+    @action(detail=False, methods=["get"], pagination_class=None)
     def denomination_families(self, request):
         """
         List unique denomination families with counts.

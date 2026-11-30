@@ -415,9 +415,177 @@ def test_list_endpoints_reject_unknown_params_and_page_stably(client):
 
     # Identical schedule_ids still page in a fixed order.
     ids = [
-        client.get(reverse("religiousbody-list"), {"page_size": 1, "page": page}).json()[
-            "results"
-        ][0]["id"]
+        client.get(
+            reverse("religiousbody-list"), {"page_size": 1, "page": page}
+        ).json()["results"][0]["id"]
         for page in (1, 2, 3)
     ]
     assert ids == sorted(ids)
+
+
+def _strict_json_schema(node):
+    """OpenAPI 3.0 schema -> JSON Schema: nullable becomes a null branch, and
+    objects reject fields the schema doesn't document."""
+    if isinstance(node, list):
+        return [_strict_json_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {
+        key: _strict_json_schema(value)
+        for key, value in node.items()
+        if key not in ("nullable", "readOnly")
+    }
+    if "properties" in node:
+        out["additionalProperties"] = False
+    if node.get("nullable"):
+        out = {"anyOf": [out, {"type": "null"}]}
+    return out
+
+
+@pytest.mark.django_db
+def test_schema_is_valid_openapi_and_documents_params_and_views(client):
+    from drf_spectacular.validation import validate_schema
+
+    response = client.get(reverse("census-api-schema"))
+
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("application/vnd.oai.openapi+json")
+    schema = response.json()
+    validate_schema(schema)
+    assert schema["openapi"].startswith("3.")
+    assert set(schema["paths"]) == {
+        "/census/api/denominations/",
+        "/census/api/denominations/{id}/",
+        "/census/api/denominations/by_family/",
+        "/census/api/denominations/families/",
+        "/census/api/religious-bodies/",
+        "/census/api/religious-bodies/{id}/",
+        "/census/api/religious-bodies/denomination_families/",
+    }
+    bodies = schema["paths"]["/census/api/religious-bodies/"]["get"]
+    params = {p["name"]: p for p in bodies["parameters"]}
+    from census.filters import ReligiousBodyFilter
+
+    assert set(ReligiousBodyFilter.base_filters) | {
+        "page",
+        "page_size",
+        "ordering",
+        "search",
+        "view",
+    } == set(params)
+    assert all(p.get("description") for p in params.values())
+    assert params["view"]["schema"]["enum"] == ["map", "points"]
+    assert params["page_size"]["schema"]["maximum"] == 5000
+    assert params["has_location"]["schema"]["type"] == "boolean"
+    assert "approved" in params["transcription_status"]["schema"]["enum"]
+    assert "-name" in params["ordering"]["schema"]["enum"]
+    assert "400" in bodies["responses"]
+    denominations = schema["paths"]["/census/api/denominations/"]["get"]
+    assert "400" in denominations["responses"]
+    assert {p["name"]: p for p in denominations["parameters"]}["page_size"]["schema"][
+        "maximum"
+    ] == 1000
+    components = schema["components"]["schemas"]
+    assert (
+        "denominations" in components["PaginatedReligiousBodyAnyViewList"]["required"]
+    )
+    assert {
+        r["$ref"].rsplit("/", 1)[1] for r in components["ReligiousBodyAnyView"]["anyOf"]
+    } == {
+        "ReligiousBody",
+        "ReligiousBodyMap",
+        "ReligiousBodyPoints",
+    }
+    # Method fields carry real types, and every field says where it comes from.
+    full = components["ReligiousBody"]["properties"]
+    assert full["location_details"]["allOf"][0]["$ref"].endswith("/LocationDetails")
+    assert full["finances"]["allOf"][0]["$ref"].endswith("/Finances")
+    assert full["pastors"]["items"]["$ref"].endswith("/Clergy")
+    assert full["has_location"]["type"] == "boolean"
+    assert full["schedule_id"]["type"] == "string"
+    for name in (
+        "ReligiousBody",
+        "ReligiousBodyPoints",
+        "LocationDetails",
+        "Membership",
+    ):
+        for field, prop in components[name]["properties"].items():
+            assert prop["description"].split(":")[0] in (
+                "Transcribed",
+                "Derived",
+                "Linked",
+                "Identifier",
+            ), (name, field)
+
+
+@pytest.mark.django_db
+def test_live_responses_match_the_schema(client):
+    import jsonschema
+
+    schema = client.get(reverse("census-api-schema")).json()
+    components = _strict_json_schema(schema["components"])
+
+    def check(response, component=None, path=None):
+        assert response.status_code == 200
+        if component:
+            target = {"$ref": f"#/components/schemas/{component}"}
+        else:
+            target = _strict_json_schema(
+                schema["paths"][path]["get"]["responses"]["200"]["content"][
+                    "application/json"
+                ]["schema"]
+            )
+        jsonschema.validate(response.json(), {**target, "components": components})
+
+    # One record as full as the API gets, one as empty as it gets.
+    schedule = CensusScheduleFactory(
+        respondent_name="Jane Doe",
+        respondent_date_signed="1926",
+        date_received=date(1926, 5, 10),
+        marginalia=[{"page_location": "top", "marginalia_transcription": "Copy"}],
+    )
+    body = ReligiousBodyFactory(
+        census_record=schedule, expenses=Decimal("12.50"), urban_rural_code="U+"
+    )
+    MembershipFactory(census_record=schedule, religious_body=body)
+    ClergyFactory(census_schedule=schedule)
+    ScheduleTranscriptionFactory(census_schedule=schedule, data={"any": ["json"]})
+    from tests.test_api import _reconcile
+
+    _reconcile(schedule, "mixed", overrides=["name"])
+    ReligiousBodyFactory(
+        census_record=CensusScheduleFactory(populated_place=None),
+        denomination=None,
+        name=None,
+    )
+
+    url = reverse("religiousbody-list")
+    for view, component in (
+        (None, "ReligiousBody"),
+        ("map", "ReligiousBodyMap"),
+        ("points", "ReligiousBodyPoints"),
+    ):
+        params = {"view": view} if view else {}
+        page = client.get(url, params)
+        check(page, path="/census/api/religious-bodies/")
+        assert len(page.json()["results"]) == 2
+        for record in page.json()["results"]:
+            jsonschema.validate(
+                record,
+                {"$ref": f"#/components/schemas/{component}", "components": components},
+            )
+        check(
+            client.get(reverse("religiousbody-detail", args=[body.id]), params),
+            component=component,
+        )
+
+    check(client.get(reverse("denomination-list")), path="/census/api/denominations/")
+    for name, path in (
+        ("denomination-families", "/census/api/denominations/families/"),
+        ("denomination-by-family", "/census/api/denominations/by_family/"),
+        (
+            "religiousbody-denomination-families",
+            "/census/api/religious-bodies/denomination_families/",
+        ),
+    ):
+        check(client.get(reverse(name)), path=path)
