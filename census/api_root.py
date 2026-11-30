@@ -87,7 +87,7 @@ def api_root(request, format=None):
                         "transcriptions": "Array of immutable candidate outputs with a run key, kind, and raw JSON data; agent notes are stored inside data",
                         "reconciliation": "Latest reviewer reconciliation (outcome, corrected, applied_at, edited_fields), or null; the record's own fields hold the saved result",
                         "id": "Stable API key for the congregation; use it for the detail endpoint",
-                        "schedule_id": "Schedule number as written on the form (string). Not unique (many schedules share a number), and a few values are not numbers",
+                        "schedule_id": "Schedule number as written on the form (string). Not unique: many schedules share a number. Some carry a letter suffix, such as 7a, which is part of the Census Bureau's own numbering",
                         "record_id": "Unique ID of the census schedule record; the number in urls.self",
                         "has_location": "True when the schedule is matched to a populated place with coordinates. Records without one usually still have county_ahcb, county_name, and state_name",
                         "urls.image": "Direct URL to the original census schedule image in object storage (null if not yet fetched)",
