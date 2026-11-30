@@ -4,12 +4,14 @@ Includes custom API root with detailed endpoint documentation.
 """
 
 from django.views.decorators.cache import cache_page
+from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .models import Denomination, ReligiousBody
 
 
+@extend_schema(exclude=True)
 @cache_page(60 * 60)
 @api_view(["GET"])
 def api_root(request, format=None):
@@ -28,6 +30,8 @@ def api_root(request, format=None):
                 "version": "2.0",
                 "description": "Religious Ecologies Census Data API",
                 "year": "1926",
+                "schema": f"{base_url}schema/",
+                "docs": f"{base_url}docs/",
                 "total_denominations": Denomination.objects.count(),
                 "total_congregations": ReligiousBody.objects.count(),
             },

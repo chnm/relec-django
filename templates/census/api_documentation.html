@@ -107,6 +107,14 @@
             font-size: 0.8rem;
         }
 
+        .field-reference td {
+            vertical-align: top;
+        }
+
+        .field-reference .param-name {
+            white-space: nowrap;
+        }
+
         .param-required {
             color: #dc2626;
             font-size: 0.75rem;
@@ -293,6 +301,7 @@
                     <li><a href="#denominations">Denominations</a></li>
                     <li><a href="#religious-bodies">Religious Bodies (Congregations)</a></li>
                     <li><a href="#aggregations">Aggregation Endpoints</a></li>
+                    <li><a href="#field-reference">Field Reference</a></li>
                     <li><a href="#usage-tips">Usage Tips</a></li>
                 </ul>
                 <a href="#top" class="back-to-top" id="back-to-top">&uarr; Back to top</a>
@@ -323,6 +332,12 @@
                     <p class="endpoint-description">
                         Responses are returned in JSON format. List endpoints use page-number pagination with 100 results per page by default. For large datasets, always use filters to limit results.
                     </p>
+
+                    <h4 class="font-semibold mt-4 mb-2">OpenAPI Schema</h4>
+                    <p class="endpoint-description">
+                        A machine-readable OpenAPI 3 description of every endpoint, parameter, and response field, for code generators and LLM agents. JSON by default; add <code>?format=yaml</code> for YAML.
+                    </p>
+                    <a href="{{ api_base_url }}schema/" target="_blank" class="example-link">{{ api_base_url }}schema/</a>
 
                     <h4 class="font-semibold mt-4 mb-2">API Root</h4>
                     <p class="endpoint-description">
@@ -580,24 +595,7 @@
 
                     <h4 class="font-semibold mt-4 mb-2">Response Structure</h4>
                     <p class="text-content-secondary text-sm mb-2">The response envelope includes <code>count</code>, <code>next</code>, <code>previous</code> (pagination), <code>denominations</code> (array of denomination names matched by your query), and <code>results</code> (array of records).</p>
-                    <ul class="list-disc list-inside text-content-secondary text-sm space-y-1 mt-2">
-                        <li><code>transcriptions</code> - Array of immutable candidate outputs containing a run <code>key</code>, a <code>kind</code>, and raw JSON <code>data</code>; agent notes are stored inside <code>data</code></li>
-                        <li><code>reconciliation</code> - Latest reviewer reconciliation, or <code>null</code>: <code>outcome</code> (<code>retained_current</code>, <code>promoted_candidate</code>, <code>mixed</code>, or <code>rolled_back</code>), <code>corrected</code> (true when the saved result matches no single transcription), <code>applied_at</code>, and <code>edited_fields</code> (fields the reviewer typed by hand). The saved result itself is the record's own fields, never an entry in <code>transcriptions</code></li>
-                        <li><code>id</code> - Stable API key for the congregation; use it for the detail endpoint</li>
-                        <li><code>schedule_id</code> - Schedule number as written on the form (string). Not unique: many schedules share a number. Some carry a letter suffix, such as <code>7a</code>, which is part of the Census Bureau's own numbering</li>
-                        <li><code>record_id</code> - Unique ID of the census schedule record; the number in <code>urls.self</code></li>
-                        <li><code>has_location</code> - Whether the schedule is matched to a populated place with coordinates. When false, <code>lat</code>, <code>lon</code>, and <code>city_name</code> are null, but <code>county_ahcb</code>, <code>county_name</code>, and <code>state_name</code> are usually still present</li>
-                        <li><code>location_details</code> - Nested object with <code>lat</code>, <code>lon</code>, <code>city_name</code>, <code>map_name</code>, <code>place_id</code>, <code>county_ahcb</code>, <code>county_name</code>, <code>state_name</code>, <code>address</code>, and <code>urban_rural_code</code> (<code>U</code>, <code>U+</code>, <code>R</code>, or <code>null</code>)</li>
-                        <li><code>denomination_details</code> - Nested object with <code>id</code>, <code>denomination_id</code>, name, and family classifications</li>
-                        <li><code>membership_details</code> - Full membership breakdown: sex/age demographics, Sunday school, VBS, weekday school, and parochial school data</li>
-                        <li><code>finances</code> - Financial data: <code>expenditures</code>, <code>benevolences</code>, <code>total_expenditures</code>, <code>edifice_value</code>, <code>edifice_debt</code>, <code>residence_value</code>, <code>residence_debt</code></li>
-                        <li><code>pastors</code> - Array of clergy records, or <code>null</code>; principal pastors precede assistants</li>
-                        <li><code>num_edifices</code>, <code>has_pastors_residence</code>, and <code>num_assistant_pastors</code> - Property and staffing fields from the schedule</li>
-                        <li><code>respondent</code> and <code>processing</code> - Signature and Census Bureau intake metadata, or <code>null</code></li>
-                        <li><code>marginalia</code> - Transcribed annotations found on the historical schedule, or <code>null</code></li>
-                        <li><code>urls</code> - Schedule detail, image, and filtered data-table links</li>
-                        <li><code>denominations</code> (pagination envelope) - Array of distinct denomination names in the filtered results</li>
-                    </ul>
+                    <p class="text-content-secondary text-sm mt-2">Every field in <code>results</code>, nested ones included, is described in the <a href="#field-reference" class="text-religious-primary hover:underline">field reference</a> below.</p>
                     <p class="text-content-secondary text-sm mt-3"><code>view=map</code> omits <code>transcriptions</code>, <code>reconciliation</code>, <code>pastors</code>, <code>num_assistant_pastors</code>, <code>respondent</code>, <code>processing</code>, and <code>marginalia</code>.</p>
                     <p class="text-content-secondary text-sm mt-3"><code>view=points</code> returns only <code>id</code>, <code>name</code>, <code>record_id</code>, <code>has_location</code>, <code>location_details</code>, <code>denomination_details</code>, and a top-level <code>total_members</code> (integer or <code>null</code>). Use it to plot congregations when you don't need membership or finance detail.</p>
 
@@ -751,6 +749,45 @@
                         <h5>Examples</h5>
                         <a href="{{ api_base_url }}religious-bodies/denomination_families/" target="_blank" class="example-link">All families with counts</a>
                     </div>
+                </div>
+            </div>
+        </section>
+
+    <!-- Field Reference (generated from the OpenAPI schema; descriptions live in census/serializers.py) -->
+        <section id="field-reference" class="api-section">
+            <h2 class="text-2xl font-heading font-semibold text-content-primary mb-4">Field Reference</h2>
+            <p class="text-content-secondary mb-4">
+                Every field of a congregation record from <code>/census/api/religious-bodies/</code>. Nested fields are written with dots, and <code>[]</code> marks an array.
+                <strong>Source</strong> says where a value comes from: <em>Transcribed</em> was read off the schedule, <em>Derived</em> is computed from other data, <em>Linked</em> comes from a matched place, county, denomination, or transcription run, and <em>Identifier</em> is a database key.
+                <strong>Views</strong> lists which <code>view</code> values include the field (<em>full</em> is the default, with no <code>view</code>).
+                The same descriptions appear in the <a href="{{ api_base_url }}schema/" class="text-religious-primary hover:underline">OpenAPI schema</a>.
+            </p>
+            <div class="endpoint-card">
+                <div class="endpoint-body">
+                    <table class="params-table field-reference">
+                        <thead>
+                            <tr>
+                                <th>Field</th>
+                                <th>Type</th>
+                                <th>Nullable</th>
+                                <th>Source</th>
+                                <th>Views</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for field in field_reference %}
+                                <tr id="field-{{ field.path|slugify }}">
+                                    <td>{% for part in field.path_parts %}{% if not forloop.first %}.<wbr>{% endif %}<span class="param-name">{{ part }}</span>{% endfor %}</td>
+                                    <td><span class="param-type">{{ field.type }}</span></td>
+                                    <td>{{ field.nullable|yesno:"yes,no" }}</td>
+                                    <td>{{ field.provenance }}</td>
+                                    <td>{{ field.views|join:", " }}</td>
+                                    <td>{{ field.description }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </section>

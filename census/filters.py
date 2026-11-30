@@ -7,17 +7,43 @@ from .models import URBAN_CODES, ReligiousBody, ScheduleReconciliation
 class ReligiousBodyFilter(django_filters.FilterSet):
     """Filter for ReligiousBody with improved filtering."""
 
-    family_census = django_filters.CharFilter(method="filter_family_census")
-    family_relec = django_filters.CharFilter(method="filter_family_relec")
-    denomination = django_filters.NumberFilter(field_name="denomination__id")
-    transcription_status = django_filters.CharFilter(
-        field_name="census_record__transcription_status"
+    # help_text feeds the OpenAPI schema at /census/api/schema/.
+    family_census = django_filters.CharFilter(
+        method="filter_family_census",
+        help_text="Census family, e.g. 'Adventist bodies'. Matches the congregation's denomination or the schedule's.",
     )
-    exclude_families = django_filters.CharFilter(method="filter_exclude_families")
-    urban_rural = django_filters.CharFilter(method="filter_urban_rural")
-    bounds = django_filters.CharFilter(method="filter_bounds")
-    has_location = django_filters.BooleanFilter(method="filter_has_location")
-    corrected = django_filters.BooleanFilter(method="filter_corrected")
+    family_relec = django_filters.CharFilter(
+        method="filter_family_relec",
+        help_text="RelEc family, e.g. 'Adventist'. Matches the congregation's denomination or the schedule's.",
+    )
+    denomination = django_filters.NumberFilter(
+        field_name="denomination__id",
+        help_text="Denomination id (denomination_details.id).",
+    )
+    transcription_status = django_filters.CharFilter(
+        field_name="census_record__transcription_status",
+        help_text="Workflow status of the schedule; 'approved' means a reviewer signed off.",
+    )
+    exclude_families = django_filters.CharFilter(
+        method="filter_exclude_families",
+        help_text="Comma-separated census families to leave out.",
+    )
+    urban_rural = django_filters.CharFilter(
+        method="filter_urban_rural",
+        help_text="'urban' (codes U and U+) or 'rural' (code R). Any other value is ignored. Uses the transcribed code, so it does not depend on has_location.",
+    )
+    bounds = django_filters.CharFilter(
+        method="filter_bounds",
+        help_text="Bounding box 'south,west,north,east' in decimal degrees, e.g. '38,-78,40,-75'. Only matches records with has_location true; a malformed value is ignored.",
+    )
+    has_location = django_filters.BooleanFilter(
+        method="filter_has_location",
+        help_text="Whether the schedule is linked to a populated place with coordinates.",
+    )
+    corrected = django_filters.BooleanFilter(
+        method="filter_corrected",
+        help_text="Whether the latest reconciliation saved a person's correction (outcome 'mixed') rather than one source as-is.",
+    )
 
     def filter_corrected(self, queryset, name, value):
         """Filter by whether the latest reconciliation outcome is mixed."""
@@ -62,9 +88,7 @@ class ReligiousBodyFilter(django_filters.FilterSet):
         if families:
             queryset = queryset.exclude(
                 Q(denomination__family_census__in=families)
-                | Q(
-                    census_record__schedule_denomination__family_census__in=families
-                )
+                | Q(census_record__schedule_denomination__family_census__in=families)
             )
         return queryset
 

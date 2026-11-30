@@ -171,9 +171,9 @@ def test_map_view_uses_smaller_payload_and_fewer_queries(client):
     assert "reconciliation" not in result
 
     with CaptureQueriesContext(connection) as queries:
-        points = client.get(
-            reverse("religiousbody-list"), {"view": "points"}
-        ).json()["results"][0]
+        points = client.get(reverse("religiousbody-list"), {"view": "points"}).json()[
+            "results"
+        ][0]
     assert len(queries) <= 5
     assert set(points) == {
         "id",
@@ -279,3 +279,31 @@ def test_api_documentation_describes_current_contract(client):
     assert '<span class="param-name">ordering</span>' in content
     assert '"pastors": [{' in content
     assert '"transcriptions": [' in content
+
+
+@pytest.mark.django_db
+def test_api_documentation_has_field_reference_matching_schema(client):
+    content = client.get(reverse("api_documentation")).content.decode()
+
+    assert 'id="field-reference"' in content
+    assert "/census/api/schema/" in content
+    # Nested fields get their own rows, with type, provenance, and views.
+    row = content.split('id="field-location_detailsurban_rural_code"')[1].split(
+        "</tr>"
+    )[0]
+    assert ">location_details</span>.<wbr><span class=\"param-name\">urban_rural_code<" in row
+    assert "<td>Transcribed</td>" in row
+    assert "<td>full, map, points</td>" in row
+    assert "<td>yes</td>" in row
+    assert 'id="field-pastorsname"' in content
+    assert 'id="field-total_members"' in content
+    row = content.split('id="field-transcriptions"')[1].split("</tr>")[0]
+    assert "<td>full</td>" in row
+
+
+@pytest.mark.django_db
+def test_api_root_links_to_schema(client):
+    info = client.get(reverse("census-api-root")).json()["info"]
+
+    assert info["schema"].endswith("/census/api/schema/")
+    assert client.get(info["schema"]).status_code == 200
