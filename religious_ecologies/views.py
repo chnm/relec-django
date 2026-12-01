@@ -7,8 +7,11 @@ from census.models import CensusSchedule, Denomination, ReligiousBody
 
 
 ROBOTS_TXT = """\
+# Rate-limit every crawler. One group per agent: many parsers read only the
+# first matching group, so the delay must sit with the catch-all rules.
 User-agent: *
 Allow: /
+Crawl-delay: 2
 
 # Block AI/LLM training crawlers
 User-agent: GPTBot
@@ -55,10 +58,6 @@ Disallow: /
 
 User-agent: Amazonbot
 Disallow: /
-
-# Rate-limit aggressive crawlers on detail pages
-User-agent: *
-Crawl-delay: 2
 
 Sitemap: https://religiousecologies.org/sitemap.xml
 """
