@@ -50,6 +50,11 @@ configMapGenerator:
 # shared 4Gi limits budget fits the steady state (app 2Gi + media 128Mi,
 # postgres 1Gi, worker 512Mi) but not the rolling-update surge pod, which
 # needs another 2.1Gi while the old pod drains.
+#
+# Postgres CPU: crawls pin it at the component's 1-core limit while the app
+# idles, so it gets the LimitRange maximum of 2. The 6-CPU quota: the shared 4
+# fits neither the nightly backup Job (1) nor the app's surge pod (1.2) beside
+# a steady state of 3.7.
 patches:
 - patch: |-
     apiVersion: apps/v1
@@ -67,11 +72,26 @@ patches:
     kind: Deployment
     name: app
 - patch: |-
+    apiVersion: apps/v1
+    kind: StatefulSet
+    metadata: { name: postgres }
+    spec:
+      template:
+        spec:
+          containers:
+            - name: postgres
+              resources:
+                limits: { cpu: "2" }
+  target:
+    kind: StatefulSet
+    name: postgres
+- patch: |-
     apiVersion: v1
     kind: ResourceQuota
     metadata: { name: quota }
     spec:
       hard:
+        limits.cpu: "6"
         limits.memory: 6Gi
   target:
     kind: ResourceQuota
