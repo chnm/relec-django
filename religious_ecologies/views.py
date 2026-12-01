@@ -9,8 +9,13 @@ from census.models import CensusSchedule, Denomination, ReligiousBody
 ROBOTS_TXT = """\
 # Rate-limit every crawler. One group per agent: many parsers read only the
 # first matching group, so the delay must sit with the catch-all rules.
+# The API and the filtered or paginated browser listings are closed to
+# crawlers: each URL is a distinct deep-offset query. The API docs page stays
+# open, and its Allow comes first for parsers that stop at the first match.
 User-agent: *
-Allow: /
+Allow: /census/api/docs/
+Disallow: /census/api/
+Disallow: /census/browser/*?
 Crawl-delay: 2
 
 # Block AI/LLM training crawlers
