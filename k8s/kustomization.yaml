@@ -49,7 +49,11 @@ configMapGenerator:
 # in-process page cache keeps each response for an hour. The 6Gi quota: the
 # shared 4Gi limits budget fits the steady state (app 2Gi + media 128Mi,
 # postgres 1Gi, worker 512Mi) but not the rolling-update surge pod, which
-# needs another 2.1Gi while the old pod drains.
+# needs another 2.1Gi while the old pod drains. DB_STATEMENT_TIMEOUT is set
+# on the web pod only, not in app-env (which the transcription worker also
+# reads), and must never reach the migrate Job: Postgres cancels any single
+# statement that runs past it, so a slow query a crawler has stopped waiting
+# for frees its Gunicorn thread.
 patches:
 - patch: |-
     apiVersion: apps/v1
@@ -60,6 +64,8 @@ patches:
         spec:
           containers:
             - name: app
+              env:
+                - { name: DB_STATEMENT_TIMEOUT, value: 30s }
               resources:
                 requests: { cpu: 100m, memory: 256Mi }
                 limits: { cpu: "1", memory: 2Gi }

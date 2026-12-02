@@ -222,10 +222,18 @@ DATABASES = {
         "CONN_HEALTH_CHECKS": True,
     }
 }
-# The migrate Job sets this so a migration blocked behind the nightly pg_dump
-# fails and retries instead of holding the app's queries behind its lock.
-if DB_LOCK_TIMEOUT := env("DB_LOCK_TIMEOUT", default=""):
-    DATABASES["default"]["OPTIONS"] = {"options": f"-c lock_timeout={DB_LOCK_TIMEOUT}"}
+# Per-connection Postgres limits, each off unless its variable is set.
+# The migrate Job sets DB_LOCK_TIMEOUT so a migration blocked behind the
+# nightly pg_dump fails and retries instead of holding the app's queries
+# behind its lock. The web pod sets DB_STATEMENT_TIMEOUT so a query nobody is
+# waiting for any more is cancelled instead of holding a Gunicorn thread;
+# never set it for the migrate Job, whose statements legitimately run long.
+_pg_limits = {
+    "lock_timeout": env("DB_LOCK_TIMEOUT", default=""),
+    "statement_timeout": env("DB_STATEMENT_TIMEOUT", default=""),
+}
+if _pg_options := " ".join(f"-c {k}={v}" for k, v in _pg_limits.items() if v):
+    DATABASES["default"]["OPTIONS"] = {"options": _pg_options}
 
 
 # Password validation
