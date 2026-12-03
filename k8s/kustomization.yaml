@@ -55,6 +55,11 @@ configMapGenerator:
 # idles, so it gets the LimitRange maximum of 2. The 6-CPU quota: the shared 4
 # fits neither the nightly backup Job (1) nor the app's surge pod (1.2) beside
 # a steady state of 3.7.
+#
+# DB_STATEMENT_TIMEOUT is set on the web pod only, not in app-env (which the
+# transcription worker also reads), and must never reach the migrate Job:
+# Postgres cancels any single statement that runs past it, so a slow query a
+# crawler has stopped waiting for frees its Gunicorn thread.
 patches:
 - patch: |-
     apiVersion: apps/v1
@@ -65,6 +70,8 @@ patches:
         spec:
           containers:
             - name: app
+              env:
+                - { name: DB_STATEMENT_TIMEOUT, value: 30s }
               resources:
                 requests: { cpu: 100m, memory: 256Mi }
                 limits: { cpu: "1", memory: 2Gi }
