@@ -8,6 +8,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from .management.commands.export_congregations_csv import bulk_metadata
 from .models import Denomination, ReligiousBody
 
 
@@ -34,6 +35,13 @@ def api_root(request, format=None):
                 "docs": f"{base_url}docs/",
                 "total_denominations": Denomination.objects.count(),
                 "total_congregations": ReligiousBody.objects.count(),
+            },
+            "bulk_download": {
+                "csv": f"{base_url}download/religious-bodies.csv",
+                "description": "Every congregation record in one CSV file, one row per congregation, all transcription stages; filter on transcription_status for approved records",
+                "columns": f"{base_url}docs/#bulk-download",
+                # generated_at, row_count, size_bytes; null until first published
+                "file": bulk_metadata(),
             },
             "endpoints": {
                 "denominations": {
@@ -107,6 +115,7 @@ def api_root(request, format=None):
             },
             "usage_tips": [
                 "Always use filters to limit results",
+                "For the whole dataset, use bulk_download instead of paging through religious_bodies",
                 "Unknown query parameters on list endpoints return 400",
                 "Add ?page_size=10 to test queries before running full requests",
                 "Use bounds filter for geographic queries",
