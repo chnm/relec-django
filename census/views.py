@@ -1,13 +1,20 @@
 import functools
 
 from django.core.cache import cache
+from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
-from django.shortcuts import get_object_or_404, render
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import cache_page
 
 from location.models import County, State
 
+from .management.commands.export_congregations_csv import (
+    BULK_CSV_NAME,
+    bulk_metadata,
+    column_dictionary,
+)
 from .models import URBAN_CODES, CensusSchedule, Denomination
 
 
@@ -496,6 +503,15 @@ def api_documentation_view(request):
     context = {
         "api_base_url": request.build_absolute_uri("/census/api/"),
         "field_reference": religious_body_field_reference(),
+        "bulk_download": bulk_metadata(),
+        "bulk_columns": column_dictionary(),
     }
 
     return render(request, "census/api_documentation.html", context)
+
+
+def bulk_download_csv(request):
+    """Stable URL for the published bulk CSV; redirects to media storage."""
+    if not default_storage.exists(BULK_CSV_NAME):
+        raise Http404("The bulk download has not been generated yet.")
+    return redirect(default_storage.url(BULK_CSV_NAME))

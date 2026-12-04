@@ -22,6 +22,12 @@ urlpatterns = [
         ),
         name="census-api-schema",
     ),
+    # Bulk download of every congregation (built by export_congregations_csv --publish)
+    path(
+        "api/download/religious-bodies.csv",
+        views.bulk_download_csv,
+        name="census-bulk-download",
+    ),
     # Custom API root
     path("api/", api_root, name="census-api-root"),
     # API endpoints

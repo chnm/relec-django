@@ -298,6 +298,7 @@
                 <h3>Contents</h3>
                 <ul>
                     <li><a href="#getting-started">Getting Started</a></li>
+                    <li><a href="#bulk-download">Bulk Download</a></li>
                     <li><a href="#denominations">Denominations</a></li>
                     <li><a href="#religious-bodies">Religious Bodies (Congregations)</a></li>
                     <li><a href="#aggregations">Aggregation Endpoints</a></li>
@@ -349,6 +350,49 @@
                         </svg>
                         {{ api_base_url }}
                     </a>
+                </div>
+            </div>
+        </section>
+
+    <!-- Bulk Download (file built by: manage.py export_congregations_csv --publish) -->
+        <section id="bulk-download" class="api-section">
+            <h2 class="text-2xl font-heading font-semibold text-content-primary mb-4">Bulk Download</h2>
+            <p class="text-content-secondary mb-4">
+                For the whole dataset, download one CSV file instead of paging through <code>/census/api/religious-bodies/</code>.
+                It has one row per congregation, for records at every transcription stage. Filter on <code>transcription_status</code> = <code>approved</code> for reviewed records only.
+            </p>
+            <div class="endpoint-card">
+                <div class="endpoint-body">
+                    <a href="{{ api_base_url }}download/religious-bodies.csv" class="example-link">{{ api_base_url }}download/religious-bodies.csv</a>
+                    {% if bulk_download %}
+                        <p class="endpoint-description mt-2">
+                            Generated {{ bulk_download.generated_at }}. {{ bulk_download.row_count }} rows, {{ bulk_download.size_bytes|filesizeformat }}. UTF-8, comma-separated, with a header row.
+                        </p>
+                    {% else %}
+                        <p class="endpoint-description mt-2">The file has not been generated yet.</p>
+                    {% endif %}
+                    <p class="endpoint-description">
+                        Blank cells mean the value is missing or illegible on the schedule, not zero. Membership and finance columns are blank for schedules that have not been transcribed.
+                        <code>id</code> and <code>record_id</code> are unique; <code>schedule_id</code> is not.
+                    </p>
+
+                    <h4 class="font-semibold mt-4 mb-2">Columns</h4>
+                    <table class="params-table">
+                        <thead>
+                            <tr>
+                                <th>Column</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for column, description in bulk_columns %}
+                                <tr>
+                                    <td><span class="param-name">{{ column }}</span></td>
+                                    <td>{{ description }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </section>
