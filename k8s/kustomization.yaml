@@ -60,6 +60,11 @@ configMapGenerator:
 # transcription worker also reads), and must never reach the migrate Job:
 # Postgres cancels any single statement that runs past it, so a slow query a
 # crawler has stopped waiting for frees its Gunicorn thread.
+#
+# Readiness tolerance: /health/ queues behind page requests, so when crawls
+# saturate Postgres it misses the component's 3s timeout. Pulling the only
+# replica out of the Service turns that slowness into errors for everyone, so a
+# probe may take 10s and must fail for a minute before the pod is unready.
 patches:
 - patch: |-
     apiVersion: apps/v1
@@ -75,6 +80,9 @@ patches:
               resources:
                 requests: { cpu: 100m, memory: 256Mi }
                 limits: { cpu: "1", memory: 2Gi }
+              readinessProbe:
+                timeoutSeconds: 10
+                failureThreshold: 6
   target:
     kind: Deployment
     name: app
