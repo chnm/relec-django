@@ -56,22 +56,48 @@ configMapGenerator:
 # fits neither the nightly backup Job (1) nor the app's surge pod (1.2) beside
 # a steady state of 3.7.
 #
+# DB_STATEMENT_TIMEOUT is set on the web pod only, not in app-env (which the
+# transcription worker also reads), and must never reach the migrate Job:
+# Postgres cancels any single statement that runs past it, so a slow query a
+# crawler has stopped waiting for frees its Gunicorn thread.
+#
 # Readiness tolerance: /health/ queues behind page requests, so when crawls
 # saturate Postgres it misses the component's 3s timeout. Pulling the only
 # replica out of the Service turns that slowness into errors for everyone, so a
 # probe may take 10s and must fail for a minute before the pod is unready.
+#
+# Capacity under crawls: a sustained crawl (about 11k requests an hour, mostly
+# deep religious-bodies API pages and census records) throttled the single app
+# pod at its 1-CPU limit while Postgres spiked to 1.8 cores on a 100m request.
+# So the app runs two replicas, spread across nodes where possible, each
+# requesting 250m, and Postgres requests 1 core. Two replicas roll one at a
+# time with no surge pod (maxUnavailable 1, maxSurge 0): one always serves, and
+# the quota needs no room for a third pod. The quota covers that steady state
+# plus the backup and migrate Jobs: requests 1.55 CPU and 960Mi steady, limits
+# 4.9 CPU and 5.75Gi steady, plus up to 1 CPU and 512Mi per running Job.
 patches:
 - patch: |-
     apiVersion: apps/v1
     kind: Deployment
     metadata: { name: app }
     spec:
+      replicas: 2
+      strategy:
+        rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
       template:
         spec:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels: { app: app }
           containers:
             - name: app
+              env:
+                - { name: DB_STATEMENT_TIMEOUT, value: 30s }
               resources:
-                requests: { cpu: 100m, memory: 256Mi }
+                requests: { cpu: 250m, memory: 256Mi }
                 limits: { cpu: "1", memory: 2Gi }
               readinessProbe:
                 timeoutSeconds: 10
@@ -89,6 +115,7 @@ patches:
           containers:
             - name: postgres
               resources:
+                requests: { cpu: "1" }
                 limits: { cpu: "2" }
   target:
     kind: StatefulSet
@@ -99,8 +126,10 @@ patches:
     metadata: { name: quota }
     spec:
       hard:
-        limits.cpu: "6"
-        limits.memory: 6Gi
+        requests.cpu: "2"
+        requests.memory: 2Gi
+        limits.cpu: "7"
+        limits.memory: 8Gi
   target:
     kind: ResourceQuota
     name: quota
@@ -160,5 +189,5 @@ replacements:
 images:
 - name: app
   newName: oci.rrchnm.internal/rrchnm/relec-django
-- digest: sha256:ccd7b4670cb8d99d596881c807379566176bafef4aad876f1eb2a50b24177d56
+- digest: sha256:7e4686d97b5558e416f08374e90eb4c29add69266ea0af0fb631ed6d3df4b160
   name: oci.rrchnm.internal/rrchnm/relec-django
