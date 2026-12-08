@@ -113,7 +113,7 @@ For blog posts on religiousecologies.org, work in the `relec-django` repository 
 | Congregation-level records (one row per church), filtered subsets, maps | **Religious Ecologies API**: `https://religiousecologies.org/census/api/` |
 | City-level membership totals by denomination | **RRCHNM data API**: `https://data.chnm.org/relcensus/city-membership?year=1926` (optionally `&denomination=` or `&denominationFamily=`) |
 | Historical boundaries for maps | **AHCB on the data API**: states `https://data.chnm.org/ahcb/states/1926-07-04/`, counties `https://data.chnm.org/ahcb/counties/1926-05-08/state-code/<xx>/` |
-| A full national dataset for offline analysis | Ask a developer for the CSV export (`manage.py export_congregations_csv`). Don't page through the whole API. |
+| A full national dataset for offline analysis | Download the bulk file at `/census/api/download/religious-bodies.csv` (also `.csv.gz` and `.parquet`) (rebuilt with `manage.py export_congregations_csv --publish`). Don't page through the whole API. |
 
 The API sends CORS headers for `/census/api/*`, so browser code on any origin can call it. It's read-only and needs no key.
 
