@@ -11,7 +11,7 @@ from django.views.decorators.cache import cache_page
 from location.models import County, State
 
 from .management.commands.export_congregations_csv import (
-    BULK_CSV_NAME,
+    BULK_FILES,
     bulk_metadata,
     column_dictionary,
 )
@@ -510,8 +510,9 @@ def api_documentation_view(request):
     return render(request, "census/api_documentation.html", context)
 
 
-def bulk_download_csv(request):
-    """Stable URL for the published bulk CSV; redirects to media storage."""
-    if not default_storage.exists(BULK_CSV_NAME):
-        raise Http404("The bulk download has not been generated yet.")
-    return redirect(default_storage.url(BULK_CSV_NAME))
+def bulk_download(request, fmt):
+    """Stable URL for a published bulk file; redirects to media storage."""
+    name = BULK_FILES.get(fmt)
+    if name is None or not default_storage.exists(name):
+        raise Http404("This bulk download has not been generated.")
+    return redirect(default_storage.url(name))

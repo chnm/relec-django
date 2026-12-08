@@ -23,7 +23,9 @@ Examples:
     uv run python manage.py export_congregations_csv --publish     # public bulk download
 """
 
+import contextlib
 import csv
+import gzip
 import io
 import json
 import sys
@@ -38,9 +40,15 @@ from django.utils import timezone
 from census.models import Membership, ReligiousBody
 
 # Published bulk download (see --publish): fixed keys in default storage so the
-# stable URL /census/api/download/religious-bodies.csv can redirect to them.
-BULK_CSV_NAME = "downloads/religious-bodies.csv"
+# stable URLs /census/api/download/religious-bodies.<format> can redirect to them.
+BULK_FILES = {
+    "csv": "downloads/religious-bodies.csv",
+    "csv.gz": "downloads/religious-bodies.csv.gz",
+    "parquet": "downloads/religious-bodies.parquet",
+}
 BULK_META_NAME = "downloads/religious-bodies.json"
+CHUNK = 2000  # rows per DB fetch and per Parquet record batch
+ROW_GROUP_BATCHES = 25  # 50,000-row Parquet row groups: better compression, still small in memory
 
 # Membership fields, copied verbatim from the first Membership row of each
 # congregation (matches how the public API surfaces membership).
@@ -135,17 +143,39 @@ COLUMN_DESCRIPTIONS = {
 }
 
 
+def _model_field(col):
+    model = Membership if col in MEMBERSHIP_FIELDS else ReligiousBody
+    return model._meta.get_field(col)
+
+
 def column_dictionary():
     """(column, description) pairs for every column, in file order."""
-    out = []
-    for col in COLUMNS:
-        if col in COLUMN_DESCRIPTIONS:
-            desc = COLUMN_DESCRIPTIONS[col]
-        else:
-            model = Membership if col in MEMBERSHIP_FIELDS else ReligiousBody
-            desc = str(model._meta.get_field(col).verbose_name)
-        out.append((col, desc))
-    return out
+    return [
+        (col, COLUMN_DESCRIPTIONS.get(col) or str(_model_field(col).verbose_name))
+        for col in COLUMNS
+    ]
+
+
+def parquet_schema():
+    """Arrow types per column; membership and finance types come from the model."""
+    import pyarrow as pa  # lazy: views import this module, the web process needn't load pyarrow
+
+    def arrow_type(col):
+        if col in ("id", "record_id"):
+            return pa.int64()
+        if col in ("lat", "lon"):
+            return pa.float64()
+        if col == "has_location":
+            return pa.bool_()
+        if col in MEMBERSHIP_FIELDS or col in FINANCE_FIELDS:
+            field = _model_field(col)
+            kind = field.get_internal_type()
+            if kind == "DecimalField":
+                return pa.decimal128(field.max_digits, field.decimal_places)
+            return {"IntegerField": pa.int64(), "BooleanField": pa.bool_()}[kind]
+        return pa.string()  # schedule_id included: values like "7a" exist
+
+    return pa.schema([(col, arrow_type(col)) for col in COLUMNS])
 
 
 def bulk_metadata():
@@ -155,6 +185,24 @@ def bulk_metadata():
             return json.load(fh)
     except (FileNotFoundError, OSError, ValueError):
         return None
+
+
+def write_rows(qs, handles, on_row=None):
+    """Write qs as CSV to each text handle; returns (rows, rows with membership)."""
+    writers = [csv.DictWriter(fh, fieldnames=COLUMNS) for fh in handles]
+    for writer in writers:
+        writer.writeheader()
+    written = with_membership = 0
+    for rb in qs.iterator(chunk_size=CHUNK):
+        row = row_for(rb)
+        for writer in writers:
+            writer.writerow(row)
+        if on_row:
+            on_row(row)
+        written += 1
+        if row["total_members_by_sex"] is not None:
+            with_membership += 1
+    return written, with_membership
 
 
 def base_queryset():
@@ -226,7 +274,7 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--publish", action="store_true",
-            help=f"Write all records to {BULK_CSV_NAME} in media storage for the public bulk download.",
+            help="Write all records as CSV, CSV.gz and Parquet to downloads/ in media storage for the public bulk download.",
         )
 
     def handle(self, *args, **options):
@@ -242,52 +290,75 @@ class Command(BaseCommand):
             qs = qs.filter(census_record__transcription_status=options["status"])
 
         if options["publish"]:
-            # Binary temp file underneath: S3 uploads need bytes.
-            fh = io.TextIOWrapper(tempfile.TemporaryFile(), encoding="utf-8", newline="")
-        elif options["output"]:
-            fh = open(options["output"], "w", newline="")
+            written, with_membership = self._publish(qs)
+            target = ", ".join(BULK_FILES.values())
         else:
-            fh = sys.stdout
+            fh = open(options["output"], "w", newline="") if options["output"] else sys.stdout
+            try:
+                written, with_membership = write_rows(qs, [fh])
+            finally:
+                if fh is not sys.stdout:
+                    fh.close()
+            target = options["output"] or "stdout"
 
-        written = with_membership = 0
-        try:
-            writer = csv.DictWriter(fh, fieldnames=COLUMNS)
-            writer.writeheader()
-            for rb in qs.iterator(chunk_size=2000):
-                row = row_for(rb)
-                writer.writerow(row)
-                written += 1
-                if row["total_members_by_sex"] is not None:
-                    with_membership += 1
-            if options["publish"]:
-                self._publish(fh, written)
-        finally:
-            if fh is not sys.stdout:
-                fh.close()
-
-        target = BULK_CSV_NAME if options["publish"] else options["output"] or "stdout"
         self.stderr.write(self.style.SUCCESS(f"Wrote {written} rows -> {target}"))
         self.stderr.write(
             f"  rows with membership data: {with_membership} "
             f"({self._pct(with_membership, written)})"
         )
 
-    def _publish(self, fh, rows):
-        fh.flush()
-        raw = fh.buffer
-        size = raw.tell()
-        raw.seek(0)
-        # shortcut: delete-then-save leaves a few-second 404 window; fine for a
-        # file rebuilt after imports. FileSystemStorage would rename on conflict.
-        for name in (BULK_CSV_NAME, BULK_META_NAME):
-            default_storage.delete(name)
-        default_storage.save(BULK_CSV_NAME, File(raw, name=BULK_CSV_NAME))
+    def _publish(self, qs):
+        """One pass over qs into CSV, gzipped CSV and Parquet temp files, then upload."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        schema = parquet_schema()
+        with contextlib.ExitStack() as stack:
+            # Binary temp files underneath: S3 uploads need bytes.
+            raws = {fmt: stack.enter_context(tempfile.TemporaryFile()) for fmt in BULK_FILES}
+            csv_fh = io.TextIOWrapper(raws["csv"], encoding="utf-8", newline="")
+            gz_fh = io.TextIOWrapper(
+                gzip.GzipFile(fileobj=raws["csv.gz"], mode="wb"), encoding="utf-8", newline=""
+            )
+            parquet = pq.ParquetWriter(raws["parquet"], schema, compression="zstd")
+            rows, batches = [], []
+
+            def flush_rows(final=False):
+                if rows:
+                    batches.append(pa.RecordBatch.from_pylist(rows, schema=schema))
+                    rows.clear()
+                if batches and (final or len(batches) >= ROW_GROUP_BATCHES):
+                    parquet.write_table(pa.Table.from_batches(batches, schema=schema))
+                    batches.clear()
+
+            def on_row(row):
+                rows.append(row)
+                if len(rows) >= CHUNK:
+                    flush_rows()
+
+            written, with_membership = write_rows(qs, [csv_fh, gz_fh], on_row)
+            flush_rows(final=True)
+            parquet.close()  # writes the footer; leaves the sink open
+            csv_fh.flush()
+            gz_fh.close()  # writes the gzip trailer; GzipFile leaves raws["csv.gz"] open
+
+            # shortcut: delete-then-save leaves a few-second 404 window; fine for
+            # files rebuilt after imports. FileSystemStorage would rename on conflict.
+            files = []
+            for fmt, name in BULK_FILES.items():
+                raw = raws[fmt]
+                files.append({"format": fmt, "size_bytes": raw.seek(0, io.SEEK_END)})
+                raw.seek(0)
+                default_storage.delete(name)
+                default_storage.save(name, File(raw, name=name))
         meta = {
             "generated_at": timezone.now().isoformat(timespec="seconds"),
-            "row_count": rows,
-            "size_bytes": size,
+            "row_count": written,
+            "files": files,
         }
+        default_storage.delete(BULK_META_NAME)
         default_storage.save(BULK_META_NAME, ContentFile(json.dumps(meta)))
+        return written, with_membership
 
     def _report_counts(self):
         from django.db.models import Count

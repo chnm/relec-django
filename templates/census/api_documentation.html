@@ -358,19 +358,25 @@
         <section id="bulk-download" class="api-section">
             <h2 class="text-2xl font-heading font-semibold text-content-primary mb-4">Bulk Download</h2>
             <p class="text-content-secondary mb-4">
-                For the whole dataset, download one CSV file instead of paging through <code>/census/api/religious-bodies/</code>.
+                For the whole dataset, download one file instead of paging through <code>/census/api/religious-bodies/</code>.
                 It has one row per congregation, for records at every transcription stage. Filter on <code>transcription_status</code> = <code>approved</code> for reviewed records only.
             </p>
             <div class="endpoint-card">
                 <div class="endpoint-body">
-                    <a href="{{ api_base_url }}download/religious-bodies.csv" class="example-link">{{ api_base_url }}download/religious-bodies.csv</a>
                     {% if bulk_download %}
-                        <p class="endpoint-description mt-2">
-                            Generated {{ bulk_download.generated_at }}. {{ bulk_download.row_count }} rows, {{ bulk_download.size_bytes|filesizeformat }}. UTF-8, comma-separated, with a header row.
-                        </p>
+                        <p class="endpoint-description">Generated {{ bulk_download.generated_at }}. {{ bulk_download.row_count }} rows.</p>
+                        <ul class="mb-2">
+                            {% for file in bulk_download.files %}
+                                <li><a href="{{ api_base_url }}download/religious-bodies.{{ file.format }}" class="example-link">{{ api_base_url }}download/religious-bodies.{{ file.format }}</a> ({{ file.size_bytes|filesizeformat }})</li>
+                            {% endfor %}
+                        </ul>
                     {% else %}
-                        <p class="endpoint-description mt-2">The file has not been generated yet.</p>
+                        <p class="endpoint-description">The files have not been generated yet.</p>
                     {% endif %}
+                    <p class="endpoint-description">
+                        The CSV is UTF-8, comma-separated, with a header row; the <code>.csv.gz</code> is the same file gzipped.
+                        Parquet keeps column types (nullable integers, string <code>schedule_id</code>) and suits pandas, R arrow, DuckDB and Polars.
+                    </p>
                     <p class="endpoint-description">
                         Blank cells mean the value is missing or illegible on the schedule, not zero. Membership and finance columns are blank for schedules that have not been transcribed.
                         <code>id</code> and <code>record_id</code> are unique; <code>schedule_id</code> is not.

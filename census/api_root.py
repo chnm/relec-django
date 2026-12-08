@@ -8,7 +8,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .management.commands.export_congregations_csv import bulk_metadata
+from .management.commands.export_congregations_csv import BULK_FILES, bulk_metadata
 from .models import Denomination, ReligiousBody
 
 
@@ -24,6 +24,8 @@ def api_root(request, format=None):
     """
     # Build base URL from request
     base_url = request.build_absolute_uri("/census/api/")
+    bulk = bulk_metadata() or {}
+    bulk_sizes = {f["format"]: f["size_bytes"] for f in bulk.get("files", [])}
 
     return Response(
         {
@@ -37,11 +39,18 @@ def api_root(request, format=None):
                 "total_congregations": ReligiousBody.objects.count(),
             },
             "bulk_download": {
-                "csv": f"{base_url}download/religious-bodies.csv",
-                "description": "Every congregation record in one CSV file, one row per congregation, all transcription stages; filter on transcription_status for approved records",
+                "description": "Every congregation record in one file, one row per congregation, all transcription stages; filter on transcription_status for approved records. Parquet keeps column types (nullable integers, string schedule_id)",
                 "columns": f"{base_url}docs/#bulk-download",
-                # generated_at, row_count, size_bytes; null until first published
-                "file": bulk_metadata(),
+                "generated_at": bulk.get("generated_at"),
+                "row_count": bulk.get("row_count"),
+                # size_bytes is null until the file has been published
+                "files": {
+                    fmt: {
+                        "url": f"{base_url}download/religious-bodies.{fmt}",
+                        "size_bytes": bulk_sizes.get(fmt),
+                    }
+                    for fmt in BULK_FILES
+                },
             },
             "endpoints": {
                 "denominations": {
