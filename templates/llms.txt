@@ -1,0 +1,25 @@
+{% autoescape off %}# American Religious Ecologies
+
+> Transcribed data from the 1926 U.S. Census of Religious Bodies: about 228,000 congregations, each with its denomination, location, membership, Sunday school, and finances. A project of the Roy Rosenzweig Center for History and New Media at George Mason University. The census schedules are in the public domain.
+
+Use the read-only JSON API for data; don't scrape the HTML pages. Every list endpoint is paginated, and an unknown or misspelled query parameter returns HTTP 400 rather than being ignored.
+
+## API
+
+- [API documentation]({{ base }}{% url 'api_documentation' %}): endpoints, filters, examples, and a reference for every field
+- [OpenAPI 3 schema]({{ base }}{% url 'census-api-schema' %}): machine-readable description of every endpoint, parameter, and field; add `?format=yaml` for YAML
+- [API root]({{ base }}{% url 'census-api-root' %}): JSON index of endpoints with example queries
+- [Congregations]({{ base }}{% url 'census-api-root' %}religious-bodies/): filter by `family_relec`, `family_census`, `denomination`, `transcription_status`, `urban_rural`, `bounds`, `has_location`, and more; `page_size` up to 5000; `view=points` for a compact map payload
+- [Denominations]({{ base }}{% url 'census-api-root' %}denominations/): the census's denomination list, with family groupings
+
+## Notes on the data
+
+- `schedule_id` is not unique: many schedules share a number. Identify a congregation by `id`, or its schedule page by `record_id`. Letter suffixes such as `7a` are the Census Bureau's own numbering.
+- `transcription_status=approved` limits results to records a reviewer has checked.
+- Only some congregations are geocoded; `has_location=true` limits results to those.
+
+## Optional
+
+- [Browse schedules]({{ base }}{% url 'census_browser' %}): the same records as web pages, with the original schedule images
+- [Our use of AI]({{ base }}{% url 'page_detail' 'ai-statement' %}): the project's statement on how it uses AI
+{% endautoescape %}

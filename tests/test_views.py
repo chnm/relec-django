@@ -166,3 +166,23 @@ class TestPopulatedPlacesBrowse:
         content = response.content.decode()
         assert "Falls Church" in content
         assert "Cape May City" in content
+
+
+@pytest.mark.django_db
+def test_llms_txt_points_agents_to_api_docs_and_schema(client):
+    response = client.get("/llms.txt", secure=True)
+
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/plain")
+    body = response.content.decode()
+    assert body.startswith("# American Religious Ecologies")
+    assert "https://testserver/census/api/docs/" in body
+    assert "https://testserver/census/api/schema/" in body
+    assert "&amp;" not in body  # plain text, not HTML-escaped
+
+
+@pytest.mark.django_db
+def test_footer_links_to_api_schema(client):
+    response = client.get(reverse("index"), secure=True)
+
+    assert b'href="/census/api/schema/"' in response.content

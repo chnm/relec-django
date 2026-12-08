@@ -73,6 +73,15 @@ def robots_txt(request):
     return HttpResponse(ROBOTS_TXT, content_type="text/plain")
 
 
+@cache_page(60 * 60 * 24)
+def llms_txt(request):
+    """Guide for AI agents and LLM tools (https://llmstxt.org)."""
+    base = request.build_absolute_uri("/").rstrip("/")
+    return render(
+        request, "llms.txt", {"base": base}, content_type="text/plain; charset=utf-8"
+    )
+
+
 @cache_page(60 * 15)  # 15 minutes
 def index(request):
     # Get summary statistics
