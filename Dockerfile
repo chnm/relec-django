@@ -51,8 +51,5 @@ USER 10001:10001
 EXPOSE 8000
 # The StageX base sets ENTRYPOINT to python, which would wrap the CMD below.
 ENTRYPOINT []
-# No control socket: it needs a writable $HOME, and nothing here uses gunicornc.
-# Recycle workers often: serializing a 5000-record religious-bodies API page
-# grows a worker by ~200 MB that stays until the worker exits, and at ~17
-# requests a minute per worker 50 requests is about three minutes.
-CMD ["gunicorn", "config.wsgi:application", "--config", "gunicorn.conf.py", "--bind", "0.0.0.0:8000", "--workers", "3", "--threads", "4", "--max-requests", "50", "--max-requests-jitter", "10", "--access-logfile", "-", "--no-control-socket"]
+# Every Gunicorn setting lives in gunicorn.conf.py; flags here would override it.
+CMD ["gunicorn", "config.wsgi:application", "--config", "gunicorn.conf.py"]
