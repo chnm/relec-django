@@ -560,7 +560,7 @@ make preview
 `rrchnm-systems/k8s-django` components. CI (`.github/workflows/cicd.yml`)
 publishes the image to `oci.rrchnm.internal/rrchnm/relec-django` and pins its
 digest in `k8s/kustomization.yaml`.
-- Gunicorn serves the app (3 workers × 4 threads, `Dockerfile` `CMD`), so each pod holds at most 12 persistent DB connections; static files are served by WhiteNoise
+- Gunicorn serves the app (3 workers × 4 threads, `gunicorn.conf.py`), so each pod holds at most 12 persistent DB connections; static files are served by WhiteNoise
 - Media live in the Garage bucket `religiousecologies.org`; a Caddy sidecar
   serves them same-origin at `/media/` (`k8s/Caddyfile`)
 - Secrets come from OpenBao (`kv/eso/relec-django`) through ExternalSecrets
