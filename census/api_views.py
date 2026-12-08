@@ -1,4 +1,8 @@
 # census/api_views.py
+import hashlib
+
+from django.core.cache import cache
+from django.core.paginator import Paginator
 from django.db.models import Count, Prefetch
 from django.utils.cache import patch_cache_control
 from django.utils.decorators import method_decorator
@@ -186,6 +190,10 @@ class ReligiousBodyPagination(CappedPageNumberPagination):
     """Custom pagination that includes matched denominations in the response."""
 
     max_page_size = 5000
+    # Parameters that pick a page or a representation, not the matching records.
+    totals_ignored_params = frozenset(
+        {"page", "page_size", "format", "_", "view", "ordering"}
+    )
 
     def get_page_size(self, request):
         page_size = super().get_page_size(request)
@@ -195,15 +203,40 @@ class ReligiousBodyPagination(CappedPageNumberPagination):
         return page_size
 
     def paginate_queryset(self, queryset, request, view=None):
-        # Extract distinct denomination names from the full filtered queryset
-        # before pagination slices it
-        self.matched_denominations = list(
-            queryset.filter(denomination__isnull=False)
-            .values_list("denomination__name", flat=True)
-            .distinct()
-            .order_by("denomination__name")
-        )
+        # The count and the denomination names scan every matching record and
+        # are the same on every page of one filter, so compute them once per
+        # filter rather than once per page.
+        key = self._totals_cache_key(request)
+        totals = cache.get(key)
+        if totals is None:
+            totals = (
+                queryset.count(),
+                list(
+                    queryset.filter(denomination__isnull=False)
+                    .values_list("denomination__name", flat=True)
+                    .distinct()
+                    .order_by("denomination__name")
+                ),
+            )
+            cache.set(key, totals, API_CACHE_TTL)
+        self._total_count, self.matched_denominations = totals
         return super().paginate_queryset(queryset, request, view)
+
+    def _totals_cache_key(self, request):
+        filters = sorted(
+            (name, value)
+            for name, values in request.query_params.lists()
+            if name not in self.totals_ignored_params
+            for value in values
+        )
+        digest = hashlib.sha256(repr(filters).encode()).hexdigest()
+        return f"religious-bodies-totals:{digest}"
+
+    def django_paginator_class(self, queryset, page_size):
+        paginator = Paginator(queryset, page_size)
+        # Shadows Paginator's cached_property, so it never runs its own COUNT.
+        paginator.count = self._total_count
+        return paginator
 
     def get_paginated_response(self, data):
         from collections import OrderedDict
