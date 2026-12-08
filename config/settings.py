@@ -310,7 +310,7 @@ if OBJ_STORAGE:
     AWS_S3_CUSTOM_DOMAIN = f"{env('APP_FQDN', default='localhost')}/media"
 
     STORAGES["default"] = {
-        "BACKEND": "storages.backends.s3.S3Storage",
+        "BACKEND": "config.storage.MediaStorage",
     }
 else:
     MEDIA_ROOT = os.path.join(BASE_DIR, "mediafiles")
