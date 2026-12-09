@@ -443,6 +443,31 @@ def test_launch_enforces_the_emergency_job_ceiling():
 @pytest.mark.django_db
 @override_settings(
     CLAUDE_TRANSCRIPTION_ENABLED=True,
+    CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS=2,
+    CLAUDE_TRANSCRIPTION_LARGE_RUN_THRESHOLD=100,
+)
+def test_launch_can_explicitly_override_the_emergency_job_ceiling():
+    schedules = [
+        CensusScheduleFactory(original_image="census_images/originals/test.jpg")
+        for _ in range(4)
+    ]
+    queryset = CensusSchedule.objects.filter(
+        pk__in=[schedule.pk for schedule in schedules]
+    )
+
+    run = launch_transcription_run(
+        queryset=queryset,
+        key="above-ceiling-full",
+        model="claude-sonnet-4-6",
+        override_job_ceiling=True,
+    )
+    assert run.transcription_jobs.count() == 4
+    assert run.metadata["job_ceiling_overridden"] is True
+
+
+@pytest.mark.django_db
+@override_settings(
+    CLAUDE_TRANSCRIPTION_ENABLED=True,
     ANTHROPIC_API_KEY="",
     APPLICATION_REVISION="",
 )

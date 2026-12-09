@@ -137,9 +137,11 @@ def launch_transcription_run(
     model,
     pilot_size=None,
     confirmed_job_count=None,
+    override_job_ceiling=False,
     user=None,
 ):
     """Freeze one campaign and queue every eligible schedule, or a pilot."""
+    ceiling = settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS
     # Deliberately does not check ANTHROPIC_API_KEY. Only the worker talks to
     # the provider, so the key belongs in the worker's environment alone and
     # the web process must never require it.
@@ -149,12 +151,9 @@ def launch_transcription_run(
     if model_row is None:
         raise LaunchError("The selected Claude model is not allowed.")
     if pilot_size is not None and (
-        pilot_size < 1 or pilot_size > settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS
+        pilot_size < 1 or (pilot_size > ceiling and not override_job_ceiling)
     ):
-        raise LaunchError(
-            "Pilot size must be between 1 and "
-            f"{settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS}."
-        )
+        raise LaunchError(f"Pilot size must be between 1 and {ceiling}.")
     try:
         pricing_snapshot = pricing_snapshot_for_model(
             TranscriptionModel.pricing_catalog(), model
@@ -177,10 +176,10 @@ def launch_transcription_run(
     eligible = eligible_transcription_schedules(locked_schedules).order_by("pk")
     eligible_count = eligible.count()
     planned_count = min(eligible_count, pilot_size) if pilot_size else eligible_count
-    if planned_count > settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS:
+    if planned_count > ceiling and not override_job_ceiling:
         raise LaunchError(
             f"This run would queue {planned_count:,} jobs, above the emergency "
-            f"ceiling of {settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS:,}."
+            f"ceiling of {ceiling:,}."
         )
     if (
         planned_count >= settings.CLAUDE_TRANSCRIPTION_LARGE_RUN_THRESHOLD
@@ -216,6 +215,7 @@ def launch_transcription_run(
         "selection_count": selection_count,
         "eligible_count": eligible_count,
         "pilot_size": pilot_size,
+        "job_ceiling_overridden": planned_count > ceiling,
         "schedule_count": len(schedules),
         "estimated_batch_count": (
             len(schedules) + settings.CLAUDE_TRANSCRIPTION_BATCH_SIZE - 1
