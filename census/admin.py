@@ -1220,6 +1220,14 @@ class ClaudeTranscriptionRunForm(forms.Form):
             "This confirms the campaign size; it is not a spending cap."
         ),
     )
+    override_job_ceiling = forms.BooleanField(
+        required=False,
+        label="Override the emergency ceiling",
+        help_text=(
+            "This run is larger than the emergency per-run ceiling. Check this "
+            "box to queue it anyway."
+        ),
+    )
 
     def __init__(self, *args, **kwargs):
         self.eligible_count = kwargs.pop("eligible_count", 0)
@@ -1235,10 +1243,15 @@ class ClaudeTranscriptionRunForm(forms.Form):
         planned_count = (
             min(self.eligible_count, pilot_size) if pilot_size else self.eligible_count
         )
-        if planned_count > settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS:
-            raise ValidationError(
+        if (
+            planned_count > settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS
+            and not cleaned_data.get("override_job_ceiling")
+        ):
+            self.add_error(
+                "override_job_ceiling",
                 f"This run would queue {planned_count:,} jobs, above the emergency "
-                f"ceiling of {settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS:,}."
+                f"ceiling of {settings.CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS:,}. "
+                "Check this box to queue it anyway.",
             )
         if (
             planned_count >= settings.CLAUDE_TRANSCRIPTION_LARGE_RUN_THRESHOLD
@@ -1279,6 +1292,7 @@ def queue_claude_transcription(modeladmin, request, queryset):
                 model=form.cleaned_data["model"],
                 pilot_size=form.cleaned_data["pilot_size"],
                 confirmed_job_count=form.cleaned_data["confirmation_job_count"],
+                override_job_ceiling=form.cleaned_data["override_job_ceiling"],
                 user=request.user,
             )
         except (LaunchError, ValidationError, IntegrityError) as exc:

@@ -368,6 +368,50 @@ def test_claude_action_queues_the_full_ready_queryset_without_a_pilot(reviewer):
 
 
 @pytest.mark.django_db
+@override_settings(
+    CLAUDE_TRANSCRIPTION_ENABLED=True,
+    CLAUDE_TRANSCRIPTION_MAX_RUN_JOBS=2,
+    CLAUDE_TRANSCRIPTION_LARGE_RUN_THRESHOLD=100,
+)
+def test_claude_action_needs_the_override_box_to_exceed_the_job_ceiling(reviewer):
+    schedules = [
+        CensusScheduleFactory(original_image="census_images/originals/test.jpg")
+        for _ in range(3)
+    ]
+    model_admin = CensusScheduleAdmin(CensusSchedule, admin.site)
+    queryset = CensusSchedule.objects.filter(pk__in=[item.pk for item in schedules])
+    data = {
+        "_selected_action": [schedules[0].pk],
+        "action": "queue_claude_transcription",
+        "select_across": "1",
+        "apply": "1",
+        "run_key": "above-ceiling-campaign",
+        "model": "claude-sonnet-4-6",
+        "pilot_size": "",
+        "confirmation_job_count": "",
+    }
+
+    refused = queue_claude_transcription(
+        model_admin, admin_post_request(reviewer, data), queryset
+    )
+
+    assert refused.status_code == 200
+    assert b'name="override_job_ceiling"' in refused.content
+    assert b"above the emergency ceiling of 2" in refused.content
+    assert not TranscriptionRun.objects.filter(key="above-ceiling-campaign").exists()
+
+    accepted = queue_claude_transcription(
+        model_admin,
+        admin_post_request(reviewer, {**data, "override_job_ceiling": "on"}),
+        queryset,
+    )
+
+    assert accepted.status_code == 302
+    run = TranscriptionRun.objects.get(key="above-ceiling-campaign")
+    assert run.transcription_jobs.count() == 3
+
+
+@pytest.mark.django_db
 @override_settings(CLAUDE_TRANSCRIPTION_ENABLED=True)
 def test_claude_action_locks_only_schedule_rows_from_admin_queryset(reviewer):
     schedule = CensusScheduleFactory(original_image="census_images/originals/test.jpg")

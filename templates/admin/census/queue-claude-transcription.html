@@ -147,7 +147,8 @@
               The worker groups those jobs into provider batches of up to
               {{ batch_size }} requests, subject to the encoded-size safety limit.
               All of those batches still belong to this one named run. The emergency
-              ceiling is {{ max_run_jobs|intcomma }} jobs per run.
+              ceiling is {{ max_run_jobs|intcomma }} jobs per run; a larger run
+              needs the override box checked.
             </li>
             <li>
               <strong>{{ max_tokens|intcomma }} max output tokens</strong> is applied to
@@ -289,6 +290,8 @@
       const historicalCostDetails = document.getElementById("historical-cost-details");
       const batchSize = {{ batch_size }};
       const largeRunThreshold = {{ large_run_threshold }};
+      const overrideField = document.getElementById("field-override_job_ceiling");
+      const maxRunJobs = {{ max_run_jobs }};
       const snapshots = JSON.parse(
         document.getElementById("claude-pricing-snapshots").textContent
       );
@@ -309,6 +312,12 @@
         plannedCount.textContent = jobs.toLocaleString();
         plannedBatchCount.textContent = Math.ceil(jobs / batchSize).toLocaleString();
         confirmationField.classList.toggle("hidden", jobs < largeRunThreshold);
+        // A pilot above the ceiling can still be capped by the ready count,
+        // so show the box whenever either number is over.
+        overrideField.classList.toggle(
+          "hidden",
+          jobs <= maxRunJobs && !(pilot > maxRunJobs)
+        );
         updateHistoricalCost(jobs);
       };
 

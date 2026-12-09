@@ -152,7 +152,9 @@ result set across every admin page, and launch it as one campaign.
   smaller record-ID-ordered trial without changing the meaning of the selection;
 - the resulting job count and estimated provider-batch count. Runs at or above the
   configured large-run threshold require the reviewer to type the exact job count,
-  and the server enforces a separate emergency per-run ceiling;
+  and the server enforces a separate emergency per-run ceiling. A run above the
+  ceiling shows an **Override the emergency ceiling** checkbox; checking it queues
+  the run anyway and records `job_ceiling_overridden` in the run metadata;
 - the per-schedule output-token ceiling, worker batch size, selection order, skip
   behavior, selected model's frozen Batch rates, and model-specific thinking
   behavior. Sonnet 5 runs explicitly disable adaptive thinking so its output budget
