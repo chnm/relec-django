@@ -33,7 +33,7 @@ import tempfile
 
 from django.core.files import File
 from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
+from django.core.files.storage import storages
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
@@ -181,7 +181,7 @@ def parquet_schema():
 def bulk_metadata():
     """Metadata written by --publish, or None if the file was never published."""
     try:
-        with default_storage.open(BULK_META_NAME) as fh:
+        with storages["downloads"].open(BULK_META_NAME) as fh:
             return json.load(fh)
     except (FileNotFoundError, OSError, ValueError):
         return None
@@ -349,15 +349,15 @@ class Command(BaseCommand):
                 raw = raws[fmt]
                 files.append({"format": fmt, "size_bytes": raw.seek(0, io.SEEK_END)})
                 raw.seek(0)
-                default_storage.delete(name)
-                default_storage.save(name, File(raw, name=name))
+                storages["downloads"].delete(name)
+                storages["downloads"].save(name, File(raw, name=name))
         meta = {
             "generated_at": timezone.now().isoformat(timespec="seconds"),
             "row_count": written,
             "files": files,
         }
-        default_storage.delete(BULK_META_NAME)
-        default_storage.save(BULK_META_NAME, ContentFile(json.dumps(meta)))
+        storages["downloads"].delete(BULK_META_NAME)
+        storages["downloads"].save(BULK_META_NAME, ContentFile(json.dumps(meta)))
         return written, with_membership
 
     def _report_counts(self):

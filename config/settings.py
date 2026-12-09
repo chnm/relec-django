@@ -286,6 +286,10 @@ STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
+    # Published bulk downloads (export_congregations_csv --publish).
+    "downloads": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
     "staticfiles": {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
     },
@@ -309,7 +313,13 @@ if OBJ_STORAGE:
     AWS_QUERYSTRING_AUTH = False
     AWS_S3_CUSTOM_DOMAIN = f"{env('APP_FQDN', default='localhost')}/media"
 
+    # Keep the stock class here: easy-thumbnails keys its cache rows by the
+    # md5 of the default storage's dotted class path, so changing it hides
+    # every existing thumbnail. Storage tweaks get their own alias instead.
     STORAGES["default"] = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+    }
+    STORAGES["downloads"] = {
         "BACKEND": "config.storage.MediaStorage",
     }
 else:

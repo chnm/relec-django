@@ -148,6 +148,26 @@ def test_download_url_404s_until_published_then_redirects(client, media, fmt):
 
 
 @pytest.mark.django_db
+def test_publish_and_download_use_the_downloads_storage(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "default"
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "downloads": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+            "OPTIONS": {"location": tmp_path / "downloads", "base_url": "/dl/"},
+        },
+    }
+    ReligiousBodyFactory()
+
+    call_command("export_congregations_csv", "--publish")
+
+    for name in [*BULK_FILES.values(), BULK_META_NAME]:
+        assert (tmp_path / "downloads" / name).exists()
+    response = client.get(reverse("census-bulk-download", kwargs={"fmt": "csv.gz"}))
+    assert response["Location"] == "/dl/" + BULK_FILES["csv.gz"]
+
+
+@pytest.mark.django_db
 def test_unknown_download_format_404s(client, media):
     ReligiousBodyFactory()
     call_command("export_congregations_csv", "--publish")

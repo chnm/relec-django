@@ -1,7 +1,7 @@
 import functools
 
 from django.core.cache import cache
-from django.core.files.storage import default_storage
+from django.core.files.storage import storages
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import Http404
@@ -513,6 +513,6 @@ def api_documentation_view(request):
 def bulk_download(request, fmt):
     """Stable URL for a published bulk file; redirects to media storage."""
     name = BULK_FILES.get(fmt)
-    if name is None or not default_storage.exists(name):
+    if name is None or not storages["downloads"].exists(name):
         raise Http404("This bulk download has not been generated.")
-    return redirect(default_storage.url(name))
+    return redirect(storages["downloads"].url(name))
