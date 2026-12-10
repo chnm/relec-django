@@ -1,6 +1,10 @@
 ---
 # www.religiousecologies.org -> the apex, at the Gateway. The k8s-django app
 # HTTPRoute carries one hostname (FQDN), and Django never sees www requests.
+# No `scheme` on the redirect: Cilium only applies a redirect to https when the
+# request did not already arrive over https, so with `scheme: https` this route
+# never matched on the HTTPS listener and https://www answered 404. Without it
+# the redirect keeps the request's scheme, which here is always https.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -22,8 +26,5 @@ spec:
       filters:
         - type: RequestRedirect
           requestRedirect:
-            # Explicit scheme (and so its default port), or the Location header
-            # carries :443.
-            scheme: https
             hostname: religiousecologies.org
             statusCode: 301
