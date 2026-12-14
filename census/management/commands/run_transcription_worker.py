@@ -4,6 +4,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections
 
 from census.transcription.client import ClaudeAPIError
 from census.transcription.publishing import PublicationWorker
@@ -74,6 +75,7 @@ class Command(BaseCommand):
                 changed = publisher.run_once()
             except Exception:
                 logger.exception("Run publishing failed; will retry")
+                close_old_connections()  # drop a broken connection; next query reconnects
                 changed = False
             if transcriber is not None:
                 try:
@@ -82,6 +84,9 @@ class Command(BaseCommand):
                     logger.exception(
                         "Claude batch API operation failed; will retry polling"
                     )
+                except Exception:
+                    logger.exception("Claude transcription work failed; will retry")
+                    close_old_connections()
             # Refreshed on both sides of the unit of work, so the file only goes
             # stale while run_once() is genuinely stuck rather than merely slow.
             self.mark_alive(liveness)
