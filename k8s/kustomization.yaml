@@ -207,5 +207,5 @@ replacements:
 images:
 - name: app
   newName: oci.rrchnm.internal/rrchnm/relec-django
-- digest: sha256:db07f54cedda99de8b87cf1766cbce7719d4c8b3debfbb48a348ccccdc2684ab
+- digest: sha256:63048352ff6120d26359c1fde53cd1eac12a364584932d5e23676388012a7a94
   name: oci.rrchnm.internal/rrchnm/relec-django
