@@ -16,6 +16,7 @@ from census.models import (
     TranscriptionJob,
     TranscriptionModel,
 )
+from census.transcription import worker as worker_module
 from census.transcription.client import AmbiguousSubmissionError
 from census.transcription.contracts import (
     CandidateValidationError,
@@ -664,6 +665,80 @@ class SuccessfulBatchClient:
                     },
                 },
             }
+
+
+@pytest.mark.django_db
+def test_nul_characters_in_claude_output_are_stripped_before_saving():
+    """Postgres jsonb rejects \\u0000; one such result crash-looped the worker."""
+    batch = TranscriptionBatchFactory(
+        run=TranscriptionRunFactory(metadata=frozen_run_metadata()),
+        state=TranscriptionBatch.State.COLLECTING,
+    )
+    job = TranscriptionJobFactory(
+        run=batch.run,
+        batch=batch,
+        state=TranscriptionJob.State.SUBMITTED,
+    )
+    data = candidate()
+    data["schedule_fields"]["ai_notes"] = "assumed from '10,\x00'"
+    raw_result = {
+        "custom_id": job.custom_id,
+        "result": {
+            "type": "succeeded",
+            "message": {
+                "id": "msg_nul",
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(data) + "\x00"}],
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        },
+    }
+
+    ClaudeTranscriptionWorker(client=object())._record_result(batch, raw_result)
+
+    job.refresh_from_db()
+    assert job.state == TranscriptionJob.State.SUCCEEDED
+    saved = ScheduleTranscription.objects.get(run=job.run)
+    assert saved.data["schedule_fields"]["ai_notes"] == "assumed from '10,'"
+
+
+@pytest.mark.django_db
+def test_an_unrecordable_result_fails_only_its_job_and_the_batch_still_ends(
+    monkeypatch,
+):
+    batch = TranscriptionBatchFactory(
+        run=TranscriptionRunFactory(metadata=frozen_run_metadata()),
+        state=TranscriptionBatch.State.COLLECTING,
+        provider_batch_id="msgbatch_test",
+    )
+    bad, good = (
+        TranscriptionJobFactory(
+            run=batch.run, batch=batch, state=TranscriptionJob.State.SUBMITTED
+        )
+        for _ in range(2)
+    )
+    client = SuccessfulBatchClient(candidate())
+    client.custom_ids = [good.custom_id, bad.custom_id]  # yielded reversed
+    real_validate = worker_module.validate_candidate
+
+    def validate(candidate, schedule, **kwargs):
+        if schedule.pk == bad.census_schedule_id:
+            raise RuntimeError("boom")
+        return real_validate(candidate, schedule, **kwargs)
+
+    monkeypatch.setattr(worker_module, "validate_candidate", validate)
+
+    ClaudeTranscriptionWorker(client=client)._poll_or_collect(batch)
+
+    bad.refresh_from_db()
+    good.refresh_from_db()
+    batch.refresh_from_db()
+    assert bad.state == TranscriptionJob.State.FAILED
+    assert bad.error_type == "record_failed"
+    assert "boom" in bad.error_message
+    assert good.state == TranscriptionJob.State.SUCCEEDED
+    assert batch.state == TranscriptionBatch.State.ENDED
+    assert batch.lease_token is None
 
 
 @pytest.mark.django_db

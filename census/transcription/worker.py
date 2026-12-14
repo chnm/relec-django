@@ -45,7 +45,7 @@ class ClaudeTranscriptionWorker:
         if batch:
             try:
                 self._poll_or_collect(batch)
-            except ClaudeAPIError:
+            except Exception:
                 self._release_lease(batch)
                 raise
             return True
@@ -316,7 +316,19 @@ class ClaudeTranscriptionWorker:
             batch.save()
 
         for result in self.client.iter_results(batch.provider_batch_id):
-            recorded_job = self._record_result(batch, result)
+            try:
+                recorded_job = self._record_result(batch, result)
+            except ClaudeAPIError:
+                raise
+            except Exception as exc:
+                # One unsaveable result must not wedge the whole batch.
+                logger.exception(
+                    "Could not record Claude result batch=%s custom_id=%s",
+                    batch.pk,
+                    result.get("custom_id"),
+                )
+                self._fail_unrecorded_job(batch, result.get("custom_id"), exc)
+                recorded_job = None
             if recorded_job is not None:
                 logger.info(
                     "Claude transcription result returned run=%s batch=%s "
@@ -359,6 +371,7 @@ class ClaudeTranscriptionWorker:
 
     @transaction.atomic
     def _record_result(self, batch, raw_result):
+        raw_result = _strip_nul(raw_result)
         custom_id = raw_result.get("custom_id")
         job = (
             TranscriptionJob.objects.select_for_update(of=("self",))
@@ -465,6 +478,18 @@ class ClaudeTranscriptionWorker:
         job.completed_at = timezone.now()
         job.save()
 
+    def _fail_unrecorded_job(self, batch, custom_id, exc):
+        TranscriptionJob.objects.filter(
+            batch=batch,
+            custom_id=custom_id,
+            state=TranscriptionJob.State.SUBMITTED,
+        ).update(
+            state=TranscriptionJob.State.FAILED,
+            error_type="record_failed",
+            error_message=f"{type(exc).__name__}: {exc}"[:4000],
+            completed_at=timezone.now(),
+        )
+
     def _requeue_job(self, job):
         job.batch = None
         job.state = TranscriptionJob.State.QUEUED
@@ -492,7 +517,18 @@ def _message_json(message):
     ]
     if len(text_blocks) != 1:
         raise ValueError("Expected exactly one text content block.")
-    return json.loads(text_blocks[0])
+    return _strip_nul(json.loads(text_blocks[0]))
+
+
+def _strip_nul(value):
+    """Drop NUL characters, which Postgres jsonb refuses to store."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_strip_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _strip_nul(item) for key, item in value.items()}
+    return value
 
 
 def _datetime(value):
